@@ -17,9 +17,9 @@ SlopLauncher brings your owned games, installed games, and manually added titles
 
 Built around responsive navigation, local persistence, and a quiet interface. **Early development:** expect rough edges and changing third-party integrations. There is no signed installer or automatic updater yet.
 
-![SlopLauncher Library with fictional games and sample cover illustrations](docs/media/library.png)
+![SlopLauncher Home with eight fictional games, including Trash Tycoon and Grandma Fighter](docs/media/home.png)
 
-*Library view with fictional games and sample artwork.*
+*Home showing Recent Activity and custom Collections, with original cover art for eight fictional games.*
 
 ## Yes, it is entirely vibe coded
 
@@ -68,13 +68,15 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Screenshots
 
+[Home and Collections](docs/media/home.png)
+
 ![Desktop startup with the glowing S outline and percentage above the progress bar](docs/media/startup.png)
 
 *Desktop startup with the animated S outline and elapsed-time progress.*
 
-![Home showing horizontal shelves of fictional games](docs/media/home.png)
+![SlopLauncher Library with fictional games and sample cover illustrations](docs/media/library.png)
 
-*Home shelves with fictional games and sample artwork.*
+*Library view with fictional games and sample artwork.*
 
 ![Game details for a fictional entry with artwork and game actions](docs/media/game-details.png)
 
