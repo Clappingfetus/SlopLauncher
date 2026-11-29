@@ -34,6 +34,25 @@ describe("library queries", () => {
   });
 });
 describe("non-destructive discovery", () => {
+  it("does not inspect an unrelated copy when a scan confirms unchanged evidence", () => {
+    const game = demoGames()[0];
+    const incoming = structuredClone(game);
+    let unrelatedReads = 0;
+    const other = {
+      ...game.copies[0],
+      id: "gog:other",
+      source: "gog" as const,
+      get installPath() {
+        unrelatedReads++;
+        return "D:\\Games\\Other copy";
+      },
+    };
+    game.copies.push(other);
+
+    const library = [game];
+    expect(mergeDiscovered(library, [incoming])).toBe(library);
+    expect(unrelatedReads).toBe(0);
+  });
   it("retains unchanged rows and accepts late discoveries in large repeated scans", () => {
     const base = demoGames()[0];
     const games = Array.from({ length: 10000 }, (_, i) => ({
@@ -76,6 +95,38 @@ describe("non-destructive discovery", () => {
     expect(merged[0].notes).toBe(game.notes);
     expect(merged[0].copies[0].ownership!.verifiedAt).toBe(2);
     expect(game.copies[0].ownership!.verifiedAt).toBe(1);
+  });
+  it("does not read untouched copy details while refreshing store ownership", () => {
+    const [current, unrelated] = demoGames();
+    current.title = "My renamed Steam game";
+    current.titleOverride = true;
+    current.copies[0].ownership = { accountId: "owner", verifiedAt: 1 };
+    let unrelatedReads = 0;
+    Object.defineProperty(unrelated.copies[0], "installPath", {
+      enumerable: true,
+      get() {
+        unrelatedReads++;
+        return "D:\\Other Game";
+      },
+    });
+    const incoming = structuredClone(current);
+    incoming.title = "Updated store title";
+    incoming.copies[0].ownership!.verifiedAt = 2;
+    incoming.copies[0].installed = false;
+    const late = {
+      ...incoming,
+      id: "late-store-game",
+      copies: [{ ...incoming.copies[0], id: "steam:999", sourceId: "999" }],
+    };
+    const merged = mergeOwnedLibrary([current, unrelated], [incoming, late], "steam");
+
+    expect(merged[0].title).toBe(current.title);
+    expect(merged[0].copies[0].installed).toBe(current.copies[0].installed);
+    expect(merged[0].copies[0].ownership!.verifiedAt).toBe(2);
+    expect(current.copies[0].ownership!.verifiedAt).toBe(1);
+    expect(merged[1]).toBe(unrelated);
+    expect(merged[2].id).toBe(late.id);
+    expect(unrelatedReads).toBe(0);
   });
   it("merges late folder discoveries without duplicate games or lost launch settings and ownership", () => {
     const current = demoGames()[0];

@@ -191,6 +191,46 @@ describe("account sync lifecycle", () => {
     expect(h.games).toHaveLength(1);
     expect(h.states.find((a) => a.source === "epic")?.connected).toBe(false);
   });
+  it("imports a reconnected account while the previous sync status is still outstanding", async () => {
+    const previous = account("gog");
+    const connected = { ...account("gog", 3), accountId: "new-gog-account" };
+    const h = harness([previous]);
+    await h.manager.load();
+    let releaseStatus!: (statuses: AccountStatus[]) => void;
+    vi.mocked(h.api.accountStatus).mockImplementationOnce(
+      () => new Promise((resolve) => (releaseStatus = resolve)),
+    );
+    let releaseImport!: (result: AccountSync) => void;
+    vi.mocked(h.api.syncAccount)
+      .mockRejectedValueOnce(new Error("Previous sign-in expired"))
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (releaseImport = resolve)),
+      );
+    vi.mocked(h.api.finishAccountLogin).mockResolvedValueOnce(connected);
+
+    const previousSync = h.manager.sync("gog");
+    await tick();
+    await h.manager.disconnect("gog");
+    await h.manager.begin("gog");
+    const reconnect = h.manager.finish("gog", "sample-code");
+    await tick();
+    expect(h.api.syncAccount).toHaveBeenLastCalledWith("gog", 3);
+
+    releaseStatus([{ ...previous, reconnectRequired: true }]);
+    await previousSync;
+    await h.manager.sync("gog");
+    expect(h.api.syncAccount).toHaveBeenCalledTimes(2);
+    expect(h.states.find((a) => a.source === "gog")).toMatchObject({
+      phase: "syncing",
+      revision: 3,
+      reconnectRequired: false,
+    });
+    const late = owned("gog", "late");
+    late.copies[0].ownership = { accountId: connected.accountId, verifiedAt: 10 };
+    releaseImport({ ...report("gog", [late], 3), account: connected });
+    expect(await reconnect).toBe(true);
+    expect(h.games.map((game) => game.id)).toEqual(["gog:late"]);
+  });
   it("never resurrects a copy removed while a sync is downloading", async () => {
     const h = harness();
     h.games = [owned("epic", "removed")];
@@ -232,6 +272,70 @@ describe("account sync lifecycle", () => {
     await h.manager.syncAll();
     expect(h.games.map((g) => g.id)).toEqual(["epic:existing", "gog:new"]);
   });
+  it("refreshes the failed source without reverting another store's completed sync", async () => {
+    const gog = account("gog");
+    const epic = account("epic");
+    const h = harness([gog, epic]);
+    await h.manager.load();
+    const nextRetryAt = 5_600_000;
+    let releaseStatus!: (statuses: AccountStatus[]) => void;
+    vi.mocked(h.api.accountStatus).mockImplementationOnce(
+      () => new Promise((resolve) => (releaseStatus = resolve)),
+    );
+    const imported = report("epic", [owned("epic", "late")]);
+    imported.account = { ...epic, ownedCount: 2, lastSync: 2_000_000 };
+    vi.mocked(h.api.syncAccount).mockImplementation(async (source) => {
+      if (source === "gog") throw new Error("GOG sign-in expired");
+      return imported;
+    });
+
+    const failed = h.manager.sync("gog");
+    await tick();
+    await h.manager.sync("epic");
+    releaseStatus([{ ...gog, reconnectRequired: true, nextRetryAt }, epic]);
+    await failed;
+
+    expect(h.states.find((a) => a.source === "gog")).toMatchObject({
+      phase: "idle",
+      reconnectRequired: true,
+      nextRetryAt,
+      error: "Error: GOG sign-in expired",
+    });
+    expect(h.states.find((a) => a.source === "epic")).toMatchObject({
+      phase: "idle",
+      ownedCount: 2,
+      lastSync: 2_000_000,
+    });
+    expect(h.games.map((g) => g.id)).toEqual(["epic:late"]);
+  });
+  it("keeps sync busy until failed status recovery finishes, then allows a manual retry", async () => {
+    const epic = account("epic");
+    const h = harness([epic]);
+    await h.manager.load();
+    let failStatus!: (error: Error) => void;
+    vi.mocked(h.api.accountStatus).mockImplementationOnce(
+      () => new Promise((_, reject) => (failStatus = reject)),
+    );
+    vi.mocked(h.api.syncAccount).mockRejectedValueOnce(
+      new Error("Store unavailable"),
+    );
+
+    const failed = h.manager.sync("epic");
+    await tick();
+    expect(h.states.find((a) => a.source === "epic")?.phase).toBe("syncing");
+    await h.manager.sync("epic");
+    expect(h.api.syncAccount).toHaveBeenCalledTimes(1);
+    failStatus(new Error("Could not read saved status"));
+    await failed;
+
+    expect(h.states.find((a) => a.source === "epic")).toMatchObject({
+      phase: "idle",
+      error: "Error: Store unavailable",
+    });
+    await h.manager.sync("epic");
+    expect(h.api.syncAccount).toHaveBeenCalledTimes(2);
+    expect(h.games.map((g) => g.id)).toEqual(["epic:new"]);
+  });
   it("retries automatically after the interval and lets manual refresh run immediately", async () => {
     const h = harness();
     await h.manager.load();
@@ -249,6 +353,76 @@ describe("account sync lifecycle", () => {
     await h.manager.load();
     await h.manager.syncAll(true);
     expect(h.api.syncAccount).not.toHaveBeenCalled();
+  });
+  it("starts a fresh browser login when retrying an expired ticket", async () => {
+    const h = harness();
+    await h.manager.begin("gog");
+    h.advance(600000);
+    vi.mocked(h.api.beginAccountLogin).mockResolvedValueOnce({
+      id: "fresh-session",
+      expiresAt: 3_200_000,
+    });
+
+    await h.manager.reopen("gog");
+
+    expect(h.api.reopenAccountLogin).not.toHaveBeenCalled();
+    expect(h.states.find((a) => a.source === "gog")).toMatchObject({
+      phase: "signing-in",
+      ticket: { id: "fresh-session" },
+    });
+  });
+
+  it("ignores a browser retry failure after cancellation and a new sign-in", async () => {
+    const h = harness();
+    await h.manager.begin("gog");
+    let reject!: (error: Error) => void;
+    vi.mocked(h.api.reopenAccountLogin).mockImplementationOnce(
+      () => new Promise<void>((_, rejectRequest) => (reject = rejectRequest)),
+    );
+    const retry = h.manager.reopen("gog");
+    await h.manager.cancel("gog");
+    await h.manager.begin("gog");
+
+    reject(new Error("Previous browser request failed"));
+    await retry;
+    expect(h.states.find((a) => a.source === "gog")?.error).toBeUndefined();
+
+    vi.mocked(h.api.reopenAccountLogin).mockRejectedValueOnce(new Error("Browser unavailable"));
+    await h.manager.reopen("gog");
+    expect(h.states.find((a) => a.source === "gog")?.error).toBe("Error: Browser unavailable");
+  });
+
+  it("clears a browser launch error after a successful retry", async () => {
+    const h = harness();
+    await h.manager.begin("gog");
+    vi.mocked(h.api.reopenAccountLogin).mockRejectedValueOnce(
+      new Error("Browser unavailable"),
+    );
+    await h.manager.reopen("gog");
+    expect(h.states.find((a) => a.source === "gog")?.error).toBe(
+      "Error: Browser unavailable",
+    );
+
+    await h.manager.reopen("gog");
+
+    expect(h.states.find((a) => a.source === "gog")).toMatchObject({
+      phase: "signing-in",
+      error: undefined,
+    });
+  });
+  it("uses the newest browser retry result within the same sign-in", async () => {
+    const h = harness();
+    await h.manager.begin("gog");
+    let reject!: (error: Error) => void;
+    vi.mocked(h.api.reopenAccountLogin).mockImplementationOnce(
+      () => new Promise<void>((_, fail) => (reject = fail)),
+    );
+    const earlierRetry = h.manager.reopen("gog");
+    await h.manager.reopen("gog");
+    reject(new Error("Earlier browser request failed"));
+    await earlierRetry;
+
+    expect(h.states.find((a) => a.source === "gog")?.error).toBeUndefined();
   });
   it("cancels a browser login that finishes opening after cancellation", async () => {
     const h = harness();
@@ -279,6 +453,53 @@ describe("account sync lifecycle", () => {
     expect(await finishing).toBe(false);
     expect(h.api.syncAccount).not.toHaveBeenCalled();
   });
+  it("accepts a corrected paste within the same browser sign-in", async () => {
+    const h = harness([]);
+    await h.manager.begin("gog");
+    const message = "That completion URL does not belong to this store.";
+    vi.mocked(h.api.finishAccountLogin).mockRejectedValueOnce({
+      kind: "invalid-login-input",
+      message,
+    });
+    vi.mocked(h.api.syncAccount).mockResolvedValueOnce(report("gog"));
+    let failBrowserRetry!: (error: Error) => void;
+    vi.mocked(h.api.reopenAccountLogin).mockImplementationOnce(
+      () => new Promise((_, reject) => { failBrowserRetry = reject; }),
+    );
+    const browserRetry = h.manager.reopen("gog");
+
+    expect(await h.manager.finish("gog", "https://fixture.invalid/")).toBe(
+      false,
+    );
+    failBrowserRetry(new Error("Earlier browser request failed"));
+    await browserRetry;
+    expect(h.states.find((a) => a.source === "gog")).toMatchObject({
+      phase: "signing-in",
+      ticket: { id: "one-time-session" },
+      error: message,
+    });
+    expect(await h.manager.finish("gog", "sample-corrected-code")).toBe(true);
+    expect(h.api.finishAccountLogin).toHaveBeenLastCalledWith(
+      "gog",
+      "one-time-session",
+      "sample-corrected-code",
+    );
+    expect(h.api.beginAccountLogin).toHaveBeenCalledTimes(1);
+    expect(h.games.map((game) => game.id)).toEqual(["gog:new"]);
+  });
+  it("requires a fresh sign-in after an exchange failure", async () => {
+    const h = harness([]);
+    await h.manager.begin("gog");
+    const error = "Sample store did not accept the authorization code.";
+    vi.mocked(h.api.finishAccountLogin).mockRejectedValueOnce(error);
+
+    expect(await h.manager.finish("gog", "sample-expired-code")).toBe(false);
+    expect(h.states.find((a) => a.source === "gog")).toMatchObject({
+      phase: "idle",
+      ticket: undefined,
+      error,
+    });
+  });
   it("connects Steam once then syncs without passing its key through frontend storage", async () => {
     const h = harness([]);
     expect(await h.manager.steam("76561198000000000", "fixture-only-key")).toBe(
@@ -302,6 +523,45 @@ describe("account sync lifecycle", () => {
   });
 });
 describe("owned-library merge", () => {
+  it("refreshes separate owners when a store returns their copies in one record", () => {
+    const first = owned("gog", "first");
+    const second = owned("gog", "second", "My renamed second game");
+    const late = owned("gog", "late");
+    second.titleOverride = true;
+    second.notes = "My notes";
+    second.favorite = true;
+    second.status = "playing";
+    second.metadataLocked = true;
+    second.copies[0].installed = true;
+    second.copies[0].executable = "D:\\Games\\custom.exe";
+    const refreshedSecond = owned("gog", "second").copies[0];
+    refreshedSecond.ownership = { accountId: "gog-account", verifiedAt: 20 };
+    const grouped = {
+      ...first,
+      copies: [first.copies[0], refreshedSecond, late.copies[0]],
+    };
+
+    const result = mergeOwnedLibrary([first, second], [grouped], "gog");
+
+    expect(result.map((game) => game.copies.map((copy) => copy.id))).toEqual([
+      ["gog:first", "gog:late"],
+      ["gog:second"],
+    ]);
+    expect(result[0].storeMetadata?.map((metadata) => metadata.sourceId)).toEqual([
+      "first", "late",
+    ]);
+    expect(result[1]).toMatchObject({
+      title: second.title, notes: second.notes, favorite: true,
+      status: "playing", metadataLocked: true,
+      copies: [{
+        executable: second.copies[0].executable, installed: true,
+        ownership: refreshedSecond.ownership,
+      }],
+    });
+    expect(second.copies[0].ownership?.verifiedAt).toBe(10);
+    expect(mergeOwnedLibrary(result, [grouped], "gog")).toBe(result);
+  });
+
   it("preserves installation evidence, launch data and edits made while fetching", () => {
     const before = owned("gog", "123");
     before.title = "My custom name";

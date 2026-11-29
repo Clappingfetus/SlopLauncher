@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { Plus, X, ChevronDown } from "@lucide/svelte";
   import { mergeTags, suggestTags, tagKey, type TagOption } from "../lib/tags";
   let {
@@ -25,7 +26,7 @@
     suggestTags(suggestions, draft, tagKeys),
   );
   let shown = $derived(expanded ? tags : tags.slice(0, 16));
-  function add(event: SubmitEvent) {
+  async function add(event: SubmitEvent) {
     event.preventDefault();
     tagInput.focus();
     error = "";
@@ -34,7 +35,8 @@
       error = "Enter a tag of up to 80 characters.";
       return;
     }
-    if (customKeys.has(tagKey(label))) {
+    const key = tagKey(label);
+    if (customKeys.has(key)) {
       error = "You’ve already added this custom tag.";
       return;
     }
@@ -45,6 +47,9 @@
     }
     onchange(next);
     draft = "";
+    await tick();
+    if (!expanded && tags.findIndex((tag) => tagKey(tag) === key) >= shown.length)
+      expanded = true;
   }
   function remove(tag: string) {
     const key = tagKey(tag);

@@ -199,7 +199,7 @@ describe("resource links follow a changing library", () => {
     expect(resourceLinks(game).nexus).toBeUndefined();
     game.enrichment = {
       nexus: {
-        ...success(1),
+        ...success(Date.now()),
         fingerprint: identity(game, "nexus"),
         data: {
           nexusDomain: "verifiedgame",
@@ -221,7 +221,7 @@ describe("resource links follow a changing library", () => {
     const game = fixture("bad", "Example");
     game.enrichment = {
       nexus: {
-        ...success(1),
+        ...success(Date.now()),
         fingerprint: identity(game, "nexus"),
         data: {
           nexusDomain: "evil.test/path",
@@ -232,6 +232,24 @@ describe("resource links follow a changing library", () => {
     };
     expect(resourceLinks(game).nexus).toBeUndefined();
   });
+  it.each(["ready", "unavailable"] as const)(
+    "hides a Nexus link when catalog verification is no longer fresh (%s)",
+    (status) => {
+      const game = fixture("expired-nexus", "Sample Mods Game");
+      const now = Date.now();
+      game.enrichment = {
+        nexus: {
+          status,
+          checkedAt: status === "ready" ? now - DAY : now,
+          nextCheckAt: status === "ready" ? now : now + 60_000,
+          dataCheckedAt: now - DAY,
+          fingerprint: identity(game, "nexus"),
+          data: { nexusDomain: "samplemodsgame", modCount: 2 },
+        },
+      };
+      expect(resourceLinks(game).nexus).toBeUndefined();
+    },
+  );
   it("creates links for arbitrary future games without a scanned mapping", () => {
     const game = fixture("new-id", "An entirely new game & a sequel");
     const links = resourceLinks(game);

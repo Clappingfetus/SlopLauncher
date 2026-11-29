@@ -6,18 +6,21 @@ describe("persistent library thumbnail index", () => {
       urls.map((url) => [url, `disk:${url}`] as [string, string]),
     );
     const prepare = vi.fn(async (url: string) => url);
+    const changed = vi.fn();
     const catalog = new ArtworkCatalog({
       lookup,
       prepare,
       foregroundBusy: () => false,
-      changed: () => {},
+      changed,
     });
     catalog.reconcile(Array.from({ length: 10000 }, (_, i) => String(i)));
+    changed.mockClear();
     for (let i = 0; i < 80; i++) await catalog.step();
     expect(lookup.mock.calls.every(([urls]) => urls.length <= 128)).toBe(true);
     expect(catalog.peek("9999")).toBe("disk:9999");
     expect(catalog.stats().prepared).toBe(10000);
     expect(prepare).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(Math.ceil(10000 / 128));
   });
   it("keeps one slot during foreground work and discards removed or rematched results", async () => {
     let busy = true,

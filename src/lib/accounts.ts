@@ -21,6 +21,9 @@ export interface AccountState extends AccountStatus {
     | "disconnecting";
   ticket?: LoginTicket;
 }
+export function canSyncAccount(account: AccountState): boolean {
+  return account.connected && !account.reconnectRequired && account.phase === "idle";
+}
 export function initialAccounts(): AccountState[] {
   return accountSources.map((source) => ({
     source,
@@ -56,8 +59,9 @@ interface Hooks {
 export class AccountManager {
   private states = initialAccounts();
   private epochs = new Map<AccountSource, number>();
+  private browserRetries = new Map<AccountSource, symbol>();
   private attempts = new Map<AccountSource, number>();
-  private active = new Set<AccountSource>();
+  private active = new Map<AccountSource, number>();
   private alive = true;
   constructor(
     private api: AccountApi,
@@ -136,13 +140,26 @@ export class AccountManager {
     }
   }
   async reopen(source: AccountSource) {
+    const n = this.epoch(source);
     const ticket = this.state(source).ticket;
-    if (!ticket) return this.begin(source);
+    if (!ticket || ticket.expiresAt <= this.time()) return this.begin(source);
+    const retry = Symbol();
+    this.browserRetries.set(source, retry);
+    let error: string | undefined;
     try {
       await this.api.reopenAccountLogin(source, ticket.id);
     } catch (e) {
-      this.patch(source, { error: String(e) });
+      error = String(e);
     }
+    if (this.browserRetries.get(source) !== retry) return;
+    this.browserRetries.delete(source);
+    const account = this.state(source);
+    if (
+      this.current(source, n) &&
+      account.phase === "signing-in" &&
+      account.error !== error
+    )
+      this.patch(source, { error });
   }
   async cancel(source: AccountSource) {
     const ticket = this.state(source).ticket;
@@ -166,6 +183,7 @@ export class AccountManager {
       return false;
     }
     const n = this.epoch(source);
+    this.browserRetries.delete(source);
     this.patch(source, { phase: "connecting", error: undefined });
     try {
       const status = await this.api.finishAccountLogin(
@@ -178,12 +196,25 @@ export class AccountManager {
       await this.sync(source);
       return true;
     } catch (e) {
-      if (this.current(source, n))
+      if (this.current(source, n)) {
+        const validationError =
+          typeof e === "object" &&
+          e !== null &&
+          "kind" in e &&
+          e.kind === "invalid-login-input" &&
+          "message" in e &&
+          typeof e.message === "string"
+            ? e.message
+            : undefined;
+        // Native input validation runs before the sign-in ticket is used.
+        const canCorrect =
+          validationError !== undefined && ticket.expiresAt > this.time();
         this.patch(source, {
-          phase: "idle",
-          ticket: undefined,
-          error: String(e),
+          phase: canCorrect ? "signing-in" : "idle",
+          ticket: canCorrect ? ticket : undefined,
+          error: validationError ?? String(e),
         });
+      }
       return false;
     }
   }
@@ -234,14 +265,12 @@ export class AccountManager {
     const n = this.epoch(source);
     if (
       !this.hooks.enabled() ||
-      !a.connected ||
-      a.reconnectRequired ||
-      a.phase !== "idle" ||
-      this.active.has(source) ||
+      !canSyncAccount(a) ||
+      this.active.get(source) === n ||
       (automatic && !this.due(a))
     )
       return;
-    this.active.add(source);
+    this.active.set(source, n);
     this.attempts.set(source, this.time());
     const copies = this.hooks.copyIds?.();
     this.patch(source, { phase: "syncing", error: undefined });
@@ -257,13 +286,17 @@ export class AccountManager {
       this.deliver(result, copies, automatic);
     } catch (e) {
       if (this.current(source, n)) {
-        this.patch(source, { phase: "idle", error: String(e) });
-        // Refresh safe status flags (including expired sign-in), never tokens.
-        await this.load().catch(() => {});
-        if (this.current(source, n)) this.patch(source, { error: String(e) });
+        // Keep the sync busy until its own reconnect or retry status is known.
+        const statuses = await this.api.accountStatus().catch(() => []);
+        if (this.current(source, n))
+          this.patch(source, {
+            ...statuses.find((status) => status.source === source),
+            phase: "idle",
+            error: String(e),
+          });
       }
     } finally {
-      this.active.delete(source);
+      if (this.active.get(source) === n) this.active.delete(source);
       if (this.current(source, n) && this.state(source).phase === "syncing")
         this.patch(source, { phase: "idle" });
     }
@@ -288,9 +321,7 @@ export class AccountManager {
     if (!this.hooks.enabled()) return;
     const due = this.states.filter(
       (a) =>
-        a.connected &&
-        !a.reconnectRequired &&
-        a.phase === "idle" &&
+        canSyncAccount(a) &&
         (!automatic || this.due(a)),
     );
     for (let i = 0; i < due.length; i += 2)

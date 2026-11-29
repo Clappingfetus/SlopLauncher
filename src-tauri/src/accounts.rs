@@ -581,8 +581,10 @@ pub async fn finish_account_login(
     id: String,
     input: String,
     state: State<'_, AppState>,
-) -> Result<Status, String> {
-    let code = login_code(&source, &input)?;
+) -> Result<Status, tauri::ipc::InvokeError> {
+    let code = login_code(&source, &input).map_err(|message| {
+        tauri::ipc::InvokeError::from(json!({"kind": "invalid-login-input", "message": message}))
+    })?;
     let lock = state.accounts.lock(&source)?;
     let _guard = lock.lock().await;
     let pending = {
@@ -1568,6 +1570,16 @@ mod tests {
         .is_ok());
         assert!(login_code("epic", r#"{"authorizationCode":"abcdef012345"}"#).is_ok());
         assert!(login_code("amazon", "raw-code-12345").is_err());
+    }
+    #[test]
+    fn gog_completion_url_requires_a_valid_code() {
+        let redirect = "https://www.gog.com/on_login_success";
+        assert!(login_code("gog", redirect).is_err());
+        assert!(login_code("gog", &format!("{redirect}?code=abc%20defghi")).is_err());
+        assert_eq!(
+            login_code("gog", &format!("{redirect}?code=sample-only")).unwrap(),
+            "sample-only"
+        );
     }
     #[test]
     fn pagination_detects_loops_instead_of_importing_partial_results() {

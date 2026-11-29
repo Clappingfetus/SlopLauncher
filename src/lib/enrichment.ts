@@ -28,8 +28,16 @@ export function resourceLinks(game: Game, revision = 0) {
     ?.achievements;
   const wiki = currentResult(game, "pcgw");
   const hltb = currentResult(game, "hltb");
-  const nexus = currentResult(game, "nexus")?.data;
-  const nexusDomain = nexus?.nexusDomain;
+  const nexus = currentResult(game, "nexus");
+  const nexusDomain = nexus?.data?.nexusDomain;
+  const nexusUrl =
+    nexus?.status === "ready" &&
+    nexus.nextCheckAt > Date.now() &&
+    nexusDomain &&
+    /^[a-z0-9][a-z0-9-]{0,99}$/.test(nexusDomain) &&
+    (nexus.data?.modCount ?? 0) > 0
+      ? `https://www.nexusmods.com/${nexusDomain}/mods/`
+      : undefined;
   const copy = preferredCopy(game);
   const steamCopyId = Number(
     copy?.source === "steam" && /^\d+$/.test(copy.sourceId)
@@ -68,12 +76,8 @@ export function resourceLinks(game: Game, revision = 0) {
         : `https://howlongtobeat.com/?q=${encodeURIComponent(game.title)}`),
     wikiResolved: wiki?.status === "ready",
     hltbResolved: hltb?.status === "ready",
-    nexus:
-      nexusDomain &&
-      /^[a-z0-9][a-z0-9-]{0,99}$/.test(nexusDomain) &&
-      (nexus?.modCount ?? 0) > 0
-        ? `https://www.nexusmods.com/${nexusDomain}/mods/`
-        : undefined,
+    nexus: nexusUrl,
+    nexusExpiresAt: nexusUrl ? nexus?.nextCheckAt : undefined,
     discussions: steam
       ? `https://steamcommunity.com/app/${steam}/discussions/`
       : undefined,

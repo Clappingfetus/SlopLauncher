@@ -11,6 +11,8 @@
   import type { Game } from "../lib/types";
   import { resourceLinks } from "../lib/enrichment";
   import { openResource } from "../lib/backend";
+  import { preferredCopy } from "../lib/library";
+  import { gameContextIdentity } from "../lib/versions";
   let {
     game,
     revision = 0,
@@ -20,7 +22,18 @@
     revision?: number;
     onerror?: (message: string) => void;
   } = $props();
-  let links = $derived(resourceLinks(game, revision));
+  let expiryTick = $state(0);
+  let links = $derived.by(() => {
+    void expiryTick;
+    return resourceLinks(game, revision);
+  });
+  $effect(() => {
+    const expiresAt = links.nexusExpiresAt;
+    if (expiresAt === undefined) return;
+    const delay = Math.min(Math.max(0, expiresAt - Date.now()), 0x7fffffff);
+    const timer = setTimeout(() => expiryTick++, delay);
+    return () => clearTimeout(timer);
+  });
   let items = $derived(
     [
       { name: "PCGamingWiki", label: "Wiki", icon: BookOpen, url: links.pcgw },
@@ -52,9 +65,31 @@
       },
     ].filter((item) => item.url),
   );
-  function open(event: MouseEvent, url: string) {
+  let linkIdentity = $derived(
+    JSON.stringify([game.addedAt, gameContextIdentity(game, preferredCopy(game))]),
+  );
+  const pendingOpens = new Map<string, symbol>();
+  $effect(() => {
+    void linkIdentity;
+    return () => pendingOpens.clear();
+  });
+  async function open(event: MouseEvent, name: string, url: string) {
     event.preventDefault();
-    void openResource(url).catch((error) => onerror(String(error)));
+    const identity = linkIdentity;
+    const request = Symbol();
+    pendingOpens.set(name, request);
+    try {
+      await openResource(url);
+    } catch (error) {
+      if (
+        pendingOpens.get(name) === request &&
+        linkIdentity === identity &&
+        items.some((item) => item.name === name && item.url === url)
+      )
+        onerror(String(error));
+    } finally {
+      if (pendingOpens.get(name) === request) pendingOpens.delete(name);
+    }
   }
 </script>
 
@@ -67,7 +102,7 @@
       rel="noopener noreferrer"
       title={item.name}
       aria-label={item.name}
-      onclick={(event) => open(event, item.url!)}
+      onclick={(event) => void open(event, item.name, item.url!)}
     >
       <item.icon size={15} strokeWidth={1.65} /><span>{item.label}</span>
     </a>

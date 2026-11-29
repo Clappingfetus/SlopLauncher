@@ -375,10 +375,23 @@ export const setLibraryArtwork = (games: Game[]) => {
   artworkCatalog.reconcile([...targets.keys()], targets);
   suppressCatalogWrites = false;
 };
+export async function readPreparedCoverCatalog(): Promise<ArtworkCatalogRecord[]> {
+  try {
+    await catalogWrites.catch(() => {});
+    return (await invoke<ArtworkCatalogRecord[]>("load_cover_catalog")) ?? [];
+  } catch {
+    // Older or damaged indexes fall back to local-file discovery.
+    return [];
+  }
+}
 // Warm only the initial viewport, and only from already cached local files.
 // A bounded deadline keeps damaged files or slow disks from delaying the library.
-export async function prepareLibraryStart(games: Game[], visible: Game[]) {
-  if (!desktop) return;
+export async function prepareLibraryStart(
+  games: Game[],
+  visible: Game[],
+  savedCatalog: Promise<ArtworkCatalogRecord[]>,
+  isCurrent: () => boolean,
+) {
   setLibraryArtwork(games);
   const urls = [
     ...new Set(
@@ -387,22 +400,21 @@ export async function prepareLibraryStart(games: Game[], visible: Game[]) {
   ].slice(0, 48);
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const warm = (async () => {
+    const records = await savedCatalog;
+    if (!isCurrent()) return;
     try {
-      await catalogWrites.catch(() => {});
-      const records =
-        await invoke<ArtworkCatalogRecord[]>("load_cover_catalog");
       artworkCatalog.restore(
-        (records ?? []).map((record) => ({
+        records.map((record) => ({
           ...record,
           path: record.path ? coverPath(record.path) : undefined,
         })),
       );
     } catch {
-      /* Older/corrupt indexes fall back to local-file discovery once. */
-    } finally {
-      catalogInitialized = true;
+      // An invalid saved index should never block covers already on disk.
     }
+    catalogInitialized = true;
     await artworkCatalog.prime(urls);
+    if (!isCurrent()) return;
     const requests = urls
       .filter((url) => artworkCatalog.peek(url))
       .map((url) => acquireArtwork(url, 256, 0));
@@ -421,7 +433,9 @@ export async function prepareLibraryStart(games: Game[], visible: Game[]) {
     ]);
   } finally {
     clearTimeout(timeout);
-    void warm.finally(() => artworkCatalog.hydrate()).catch(() => {});
+    void warm.finally(() => {
+      if (isCurrent()) return artworkCatalog.hydrate();
+    }).catch(() => {});
   }
 }
 export const invalidatePreparedArtwork = (url: string) =>

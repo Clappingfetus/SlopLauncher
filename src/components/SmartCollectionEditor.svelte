@@ -69,6 +69,8 @@
   let error = $state("");
   let deleting = $state(false);
   let form = $state<HTMLFormElement>();
+  let deleteButton = $state<HTMLButtonElement>();
+  let keepButton = $state<HTMLButtonElement>();
   const previewLimit = 8;
   const icons = {
     tags: Tags,
@@ -136,6 +138,16 @@
     const row = form?.querySelector(`[data-condition-id="${condition.id}"]`);
     row?.querySelector<HTMLElement>(first ? "input" : "select")?.focus();
   }
+  async function removeCondition(index: number) {
+    rule.conditions = rule.conditions.filter((_, position) => position !== index);
+    await tick();
+    if (!form || document.activeElement !== document.body) return;
+    const rows = form.querySelectorAll("[data-condition-id]");
+    const row = rows[index] ?? rows[index - 1];
+    const target = row?.querySelector<HTMLElement>("select") ??
+      form.querySelector<HTMLElement>(".rule-choices button");
+    target?.focus();
+  }
   function reuse(index: number) {
     try {
       const value = legacySmartCollection($state.snapshot(legacy), index);
@@ -146,6 +158,13 @@
     } catch (e) {
       error = String(e).replace(/^Error: /, "");
     }
+  }
+  async function showDeleteConfirmation(show: boolean) {
+    deleting = show;
+    await tick();
+    const button = show ? keepButton : deleteButton;
+    if (button?.isConnected && document.activeElement === document.body)
+      button.focus();
   }
   function save(event: SubmitEvent) {
     event.preventDefault();
@@ -331,10 +350,7 @@
                   class="icon-button"
                   aria-label={`Remove condition ${ruleIndex + 1} from collection`}
                   title="Remove this rule"
-                  onclick={() =>
-                    (rule.conditions = rule.conditions.filter(
-                      (c) => c.id !== condition.id,
-                    ))}><Trash2 size={14} /></button
+                  onclick={() => removeCondition(ruleIndex)}><Trash2 size={14} /></button
                 >
               </div>
               <p class="condition-hint">{hints[condition.field]}</p>
@@ -420,11 +436,13 @@
           ><button
             type="button"
             class="text-button"
-            onclick={() => (deleting = false)}>Keep collection</button
+            bind:this={keepButton}
+            onclick={() => showDeleteConfirmation(false)}>Keep collection</button
           >{:else}<button
             type="button"
             class="text-button"
-            onclick={() => (deleting = true)}
+            bind:this={deleteButton}
+            onclick={() => showDeleteConfirmation(true)}
             ><Trash2 size={14} />Delete collection</button
           >{/if}
       </div>{/if}

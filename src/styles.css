@@ -1214,6 +1214,11 @@ textarea::placeholder {
   border-top: 1px solid var(--line);
   margin-top: 10px;
 }
+.library-save-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .footer-dot {
   padding: 0 8px;
 }
@@ -1990,6 +1995,13 @@ form label > .optional {
   border-radius: 5px;
   margin-top: 17px;
 }
+.dialog-footer:has(> .form-error) {
+  flex-wrap: wrap;
+}
+.dialog-footer > .form-error {
+  flex: 0 0 100%;
+  margin: 0;
+}
 .setting-row {
   display: flex;
   align-items: center;
@@ -2091,6 +2103,15 @@ form label > .optional {
   display: block;
   border-radius: 6px;
 }
+.screenshot-load-error {
+  display: grid;
+  place-items: center;
+  min-height: 8rem;
+  margin: 0;
+  padding-inline: 58px;
+  color: var(--muted);
+  text-align: center;
+}
 .toast {
   position: fixed;
   bottom: 25px;
@@ -2109,6 +2130,9 @@ form label > .optional {
   box-shadow: 0 6px 35px var(--shadow);
   font-size: 13px;
   line-height: 1.7;
+}
+.toast.above-library-footer {
+  bottom: 96px;
 }
 .toast > svg {
   color: var(--accent);

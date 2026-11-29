@@ -139,8 +139,10 @@ describe("custom collections follow the live library", () => {
     expect(saved[0].gameIds).toEqual([games[0].id, games[1].id]);
     expect(initial[0].name).toBe("A");
   });
-  it("validates names and permits renaming a collection to its existing name", () => {
-    const original = [{ id: "a", name: "Weekend", gameIds: [] }];
+  it("validates names and keeps the original collections for a normalized no-op", () => {
+    const games = demoGames().slice(0, 2);
+    const [first, second] = games;
+    const original = [{ id: "a", name: "Weekend", gameIds: [first.id] }];
     expect(() =>
       saveCollection(original, { id: "b", name: " WEEKEND ", gameIds: [] }, []),
     ).toThrow("already exists");
@@ -155,8 +157,31 @@ describe("custom collections follow the live library", () => {
       ),
     ).toThrow();
     expect(
-      saveCollection(original, { id: "a", name: "Weekend", gameIds: [] }, []),
-    ).toEqual(original);
+      saveCollection(original, { ...original[0], name: " Weekend " }, games),
+    ).toBe(original);
+    expect(
+      saveCollection(original, { ...original[0], gameIds: [second.id] }, games)[0].gameIds,
+    ).toEqual([second.id]);
+    expect(saveCollection(original, original[0], [second])[0].gameIds).toEqual([]);
+  });
+  it("preserves an unchanged live rule and saves rule changes and snapshots", () => {
+    const rule = { mode: "tags", groupId: "tag:co-op", groups: [] } as const;
+    const collection: GameCollection = {
+      id: "co-op",
+      name: "Co-op",
+      gameIds: [],
+      rule: { ...rule, groups: [] },
+    };
+    const original = [collection];
+    const copy = structuredClone(collection);
+    expect(saveCollection(original, copy, [])).toBe(original);
+    const changedRule = { ...rule, groups: [], groupId: "tag:survival" };
+    expect(
+      saveCollection(original, { ...copy, rule: changedRule }, [])[0].rule,
+    ).toEqual(changedRule);
+    expect(
+      saveCollection(original, { ...copy, rule: undefined }, [])[0].rule,
+    ).toBeUndefined();
   });
 });
 

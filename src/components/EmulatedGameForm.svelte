@@ -17,7 +17,7 @@
   }: {
     profiles: EmulatorProfile[];
     initial?: EmulatedGameInput;
-    onsubmit: (input: EmulatedGameInput) => Promise<void>;
+    onsubmit: (input: EmulatedGameInput, isCurrentDraft: () => boolean) => Promise<void>;
     oncancel: () => void;
     onsetup: () => void;
   } = $props();
@@ -37,14 +37,25 @@
     busy = $state(false),
     error = $state("");
   let available = $derived(profiles.filter((p) => p.platform === platform));
-  async function choose(folder = false) {
+  let pickerRequest = 0;
+  async function choose(event: MouseEvent, folder = false) {
     if (busy) return;
+    const form = (event.currentTarget as HTMLButtonElement).form;
+    const request = ++pickerRequest;
     const requestedPlatform = platform;
+    const requestedProfile = profileId;
+    const previousPath = gamePath;
+    const isCurrentPicker = () =>
+      form?.isConnected &&
+      request === pickerRequest &&
+      platform === requestedPlatform &&
+      profileId === requestedProfile &&
+      gamePath === previousPath;
     try {
       const result = await (folder
         ? api.chooseLibraryFolder()
-        : api.chooseEmulatedFile(platform));
-      if (result && requestedPlatform === platform) {
+        : api.chooseEmulatedFile(requestedPlatform));
+      if (result && isCurrentPicker()) {
         gamePath = result;
         if (!title && !folder && !/eboot\./i.test(result))
           title =
@@ -54,18 +65,26 @@
               ?.replace(/\.[^.]+$/, "") ?? "";
       }
     } catch (e) {
-      error = String(e);
+      if (isCurrentPicker()) error = String(e);
     }
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
+    pickerRequest++;
+    const form = event.currentTarget as HTMLFormElement;
+    const input = { title: title.trim(), profileId, gamePath };
+    const isCurrentDraft = () =>
+      form.isConnected &&
+      title.trim() === input.title &&
+      profileId === input.profileId &&
+      gamePath === input.gamePath;
     error = "";
     busy = true;
     try {
-      await onsubmit({ title: title.trim(), profileId, gamePath });
+      await onsubmit(input, isCurrentDraft);
     } catch (e) {
-      error = String(e);
+      if (isCurrentDraft()) error = e instanceof Error ? e.message : String(e);
     } finally {
       busy = false;
     }
@@ -127,12 +146,12 @@
         type="button"
         class="secondary-button"
         aria-label="Choose emulated game file"
-        onclick={() => choose()}><File size={15} /></button
+        onclick={choose}><File size={15} /></button
       ><button
         type="button"
         class="secondary-button"
         aria-label="Choose emulated game folder"
-        onclick={() => choose(true)}><FolderOpen size={15} /></button
+        onclick={(event) => choose(event, true)}><FolderOpen size={15} /></button
       >
     </div></label
   >
@@ -149,8 +168,8 @@
               ? "Use a CUE/CHD image or an M3U playlist for multi-disc games."
               : "The selected emulator must already be configured to run this game."}
   </p>
-  {#if error}<p class="form-error" role="alert">{error}</p>{/if}
   <div class="dialog-footer">
+    {#if error}<p class="form-error" role="alert">{error}</p>{/if}
     <button
       type="button"
       class="secondary-button"

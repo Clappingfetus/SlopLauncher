@@ -88,19 +88,34 @@ export function saveCollection(
   input: GameCollection,
   games: Game[],
 ): GameCollection[] {
-  const exists = collections.some((c) => c.id === input.id);
-  if (!exists && collections.length >= 128)
+  const existing = collections.find((c) => c.id === input.id);
+  if (!existing && collections.length >= 128)
     throw new Error("You can create up to 128 collections.");
-  const live = new Set(games.map((g) => g.id));
+  const name = collectionName(input.name, collections, input.id);
+  const rule = input.rule ? validateCollectionRule(input.rule) : undefined;
+  let gameIds: string[] = [];
+  if (!rule && input.gameIds.length) {
+    const live = new Set(games.map((game) => game.id));
+    gameIds = [...new Set(input.gameIds)].filter((id) => live.has(id));
+  }
+  if (
+    existing &&
+    existing.name === name &&
+    existing.gameIds.length === gameIds.length &&
+    existing.gameIds.every((id, index) => id === gameIds[index]) &&
+    existing.rule?.mode === rule?.mode &&
+    existing.rule?.groupId === rule?.groupId &&
+    JSON.stringify(existing.rule?.groups) === JSON.stringify(rule?.groups)
+  ) {
+    return collections;
+  }
   const value: GameCollection = {
-    ...(input.rule ? { rule: validateCollectionRule(input.rule) } : {}),
+    ...(rule ? { rule } : {}),
     id: input.id,
-    name: collectionName(input.name, collections, input.id),
-    gameIds: input.rule
-      ? []
-      : [...new Set(input.gameIds)].filter((id) => live.has(id)),
+    name,
+    gameIds,
   };
-  return exists
+  return existing
     ? collections.map((c) => (c.id === value.id ? value : c))
     : [...collections, value];
 }

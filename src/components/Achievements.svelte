@@ -36,9 +36,10 @@
     connected ? currentResult(game, provider, revision) : undefined,
   );
   let data = $derived(record?.data?.achievements);
+  let progressFilter = $derived(data?.progressAvailable ? filter : "all");
   let items = $derived(
     (data?.items ?? []).map((a) =>
-      mode === "hardcore"
+      data?.progressAvailable && mode === "hardcore"
         ? {
             ...a,
             unlocked: a.hardcoreUnlocked,
@@ -52,8 +53,8 @@
     items
       .filter(
         (a) =>
-          filter === "all" ||
-          (filter === "unlocked" ? a.unlocked === true : a.unlocked === false),
+          progressFilter === "all" ||
+          (progressFilter === "unlocked" ? a.unlocked === true : a.unlocked === false),
       )
       .sort(
         (a, b) =>
@@ -182,7 +183,7 @@
       {/each}
     </ul>
     {#if !filtered.length}<p class="achievement-message">
-        No {filter} achievements.
+        No {progressFilter} achievements.
       </p>{/if}
     {#if filtered.length > limit}<div class="achievement-more">
         <button

@@ -1,0 +1,31 @@
+# Changelog
+
+## v0.9.68 · November 28, 2026
+
+### Startup and Home
+
+- The desktop app opens with the glowing SlopLauncher S and an outward pulse that traces its outline. With reduced motion enabled, the pulse fades between stationary outlines.
+- A thicker, glowing progress bar shows the elapsed percentage of the ten-second startup screen. Home prepares underneath it and shows its loading status if the library needs more time. A failed library load offers a retry.
+- Home reads the prepared cover index alongside the library and batches cover preparation updates, helping large libraries show cached covers sooner.
+
+### Installed games and store accounts
+
+- Steam installs started in Steam itself are detected in the background. Overlapping install checks keep newer availability, paths, and sizes for each copy, and background Steam refresh preserves saved artwork.
+- **Play now**, **Browse Game Files**, and uninstall use the current copy and handle failed saves or a changed selection more reliably. Source folder scans respect the current saved folder list.
+- Expired store sign-ins can restart, and a malformed GOG completion link can be corrected while the session is active. Sync failures stay with the affected store, reconnecting resumes imports, and ownership refresh avoids adding duplicate versions to grouped games.
+
+### Game details and metadata
+
+- Steam metadata matching validates app IDs, accepts keyboard submission, and ignores outdated results after a rename. Rematching preserves locked fields. Provider match editors keep corrections in place and show validation messages beside the relevant fields.
+- Nexus Mods links require current catalog verification with published mods. HowLongToBeat gives clearer guidance when estimates are unavailable. Game, review, artwork credit, and provider help links show errors in context.
+- The screenshot viewer closes when you leave game details, retains its selected image and keyboard focus when a gallery refreshes or reorders, and provides feedback for images that fail to load.
+- Steam and RetroAchievements show achievement definitions when player progress is unavailable. RetroAchievements restores keyboard focus after changing a linked set and skips saves for unchanged links.
+
+### Library, collections, and emulation
+
+- Returning from a library search result restores focus to search. Newly added custom tags and game collections are shown immediately, including additions made from a filtered collection list.
+- Collection drafts keep manual membership edits when switching between snapshot and automatic modes. Automatic collections resolve and sort just the matching games in **Selected only**. Collection deletion and rule removal also have improved keyboard focus.
+- The Library, Settings, and game details offer targeted retries for failed preference, theme, or collection saves. Notes autosave avoids duplicate writes, and failed Banish and Restore commands provide feedback.
+- Manual PC and emulated game forms preserve drafts and ignore stale file or folder picker results. Emulator profile saves and cancel actions keep their feedback with the active form, and Settings counts profile usage more efficiently.
+
+[Compare with the November 21 overnight release](https://github.com/Clappingfetus/SlopLauncher/compare/v0.9.67-overnight.20261121...v0.9.68).

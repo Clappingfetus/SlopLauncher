@@ -4,7 +4,7 @@ import {
   type ActivitySource,
 } from "./play-activity";
 import { consensusScore } from "./ratings";
-import type { AccountSource, Game, GameCollection, Source } from "./types";
+import type { AccountSource, Copy, Game, GameCollection, Source } from "./types";
 import { isCollectionFilter, type CollectionFilter } from "./collections";
 import { tagKey } from "./tags";
 import { matchesSearch, searchIndex, searchWords } from "./search-index";
@@ -120,7 +120,11 @@ export function filterGames(
     activitySource,
   );
 }
-export function mergeDiscovered(existing: Game[], incoming: Game[]): Game[] {
+export function mergeDiscovered(
+  existing: Game[],
+  incoming: Game[],
+  { addNewGames = true, updateArtwork = true } = {},
+): Game[] {
   if (!incoming.length) return existing;
   const result = existing.slice();
   const byCopy = new Map<string, number>();
@@ -133,23 +137,18 @@ export function mergeDiscovered(existing: Game[], incoming: Game[]): Game[] {
     // separate records. Update each owner without merging personal game data.
     const known = game.copies.find((c) => byCopy.has(c.id));
     if (!known) {
-      if (!game.copies.length) continue;
+      if (!addNewGames || !game.copies.length) continue;
       const added = { ...game, copies: game.copies.map((c) => ({ ...c })) };
       for (const c of added.copies) byCopy.set(c.id, result.length);
       result.push(added);
       continue;
     }
     const fallback = byCopy.get(known.id)!;
-    const touched = new Set<Game>();
     for (const copy of game.copies) {
       const index = byCopy.get(copy.id) ?? fallback;
-      if (index < existing.length && !changedSlots.has(index)) {
-        const old = existing[index];
-        result[index] = { ...old, copies: old.copies.map((c) => ({ ...c })) };
-        changedSlots.add(index);
-      }
-      const found = result[index];
-      const old = found.copies.find((c) => c.id === copy.id);
+      let found = result[index];
+      const copyIndex = found.copies.findIndex((c) => c.id === copy.id);
+      const old = found.copies[copyIndex];
       const updated = old
         ? {
             ...old,
@@ -169,16 +168,38 @@ export function mergeDiscovered(existing: Game[], incoming: Game[]): Game[] {
                 : undefined),
           }
         : { ...copy };
-      found.copies = old
-        ? found.copies.map((c) => (c.id === copy.id ? updated : c))
-        : [...found.copies, updated];
+      // The merged copy starts with every saved field. Compare only this copy
+      // before cloning its game, and avoid serializing identical field values.
+      const repeatedCopy =
+        copyIndex >= 0 &&
+        copyIndex < found.copies.length - 1 &&
+        found.copies.some((candidate, i) => i > copyIndex && candidate.id === copy.id);
+      const copyChanged =
+        !old ||
+        repeatedCopy ||
+        (Object.keys(updated) as (keyof Copy)[]).some(
+          (key) =>
+            old[key] !== updated[key] &&
+            JSON.stringify(old[key]) !== JSON.stringify(updated[key]),
+        );
+      const useArtwork = updateArtwork && !found.metadataLocked;
+      const cover = (useArtwork && game.cover) || found.cover;
+      const hero = (useArtwork && game.hero) || found.hero;
+      if (copyChanged || cover !== found.cover || hero !== found.hero) {
+        if (index < existing.length && !changedSlots.has(index)) {
+          found = result[index] = { ...found, copies: [...found.copies] };
+          changedSlots.add(index);
+        }
+        if (copyChanged) {
+          if (repeatedCopy)
+            found.copies = found.copies.map((c) => c.id === copy.id ? updated : c);
+          else if (old) found.copies[copyIndex] = updated;
+          else found.copies.push(updated);
+        }
+        if (cover) found.cover = cover;
+        if (hero) found.hero = hero;
+      }
       byCopy.set(copy.id, index);
-      touched.add(found);
-    }
-    for (const found of touched) {
-      // Identity and user edits survive scans; only installation/art evidence changes.
-      if (!found.metadataLocked && game.cover) found.cover = game.cover;
-      if (!found.metadataLocked && game.hero) found.hero = game.hero;
     }
   }
   let changed = result.length !== existing.length;
@@ -213,14 +234,13 @@ export function mergeOwnedLibrary(
     throw new Error(
       "The source returned invalid ownership records. Your library was kept.",
     );
-  const result = existing.map((g) => ({
-    ...g,
-    copies: g.copies.map((c) => ({ ...c })),
-  }));
-  const byCopy = new Map(
-    result.flatMap((g) => g.copies.map((c) => [c.id, g] as const)),
-  );
-  for (const incomingGame of incoming) {
+  if (!incoming.length) return existing;
+  const result = existing.slice();
+  const byCopy = new Map<string, number>();
+  for (let index = 0; index < existing.length; index++)
+    for (const copy of existing[index].copies) byCopy.set(copy.id, index);
+  const refreshedRows = new Set<number>();
+  const mergeGame = (incomingGame: Game) => {
     const game = {
       ...incomingGame,
       storeMetadata: incomingGame.copies.map((c) => ({
@@ -235,12 +255,17 @@ export function mergeOwnedLibrary(
         checkedAt: c.ownership?.verifiedAt ?? Date.now(),
       })),
     };
-    const found = game.copies.map((c) => byCopy.get(c.id)).find(Boolean);
-    if (!found) {
+    const index = game.copies.map((c) => byCopy.get(c.id)).find((i) => i !== undefined);
+    if (index === undefined) {
       const added = { ...game, copies: game.copies.map((c) => ({ ...c })) };
+      for (const c of added.copies) byCopy.set(c.id, result.length);
       result.push(added);
-      for (const c of added.copies) byCopy.set(c.id, added);
-      continue;
+      return;
+    }
+    let found = result[index];
+    if (index < existing.length && !refreshedRows.has(index)) {
+      found = result[index] = { ...found, copies: found.copies.map((c) => ({ ...c })) };
+      refreshedRows.add(index);
     }
     for (const copy of game.copies) {
       const old = found.copies.find((c) => c.id === copy.id);
@@ -252,7 +277,7 @@ export function mergeOwnedLibrary(
         }
       } else {
         found.copies.push({ ...copy });
-        byCopy.set(copy.id, found);
+        byCopy.set(copy.id, index);
       }
     }
     if (source === "steam")
@@ -315,21 +340,34 @@ export function mergeOwnedLibrary(
       found.year = game.year ?? new Date(game.releasedAt).getUTCFullYear();
     } else if (!found.metadataLocked && !found.year && game.year)
       found.year = game.year;
+  };
+  for (const game of incoming) {
+    if (game.copies.length === 1) {
+      mergeGame(game);
+      continue;
+    }
+    // An adapter may group several copies in one record. Keep copies that
+    // already belong to separate games with their owners. New copies join
+    // the first known owner, just as they do for an ordinary grouped import.
+    const firstKnownCopy = game.copies.find((copy) => byCopy.has(copy.id));
+    const fallback = firstKnownCopy && byCopy.get(firstKnownCopy.id);
+    const byOwner = new Map<number | undefined, Copy[]>();
+    for (const copy of game.copies) {
+      const owner = byCopy.get(copy.id) ?? fallback;
+      const copies = byOwner.get(owner);
+      if (copies) copies.push(copy);
+      else byOwner.set(owner, [copy]);
+    }
+    if (byOwner.size === 1) mergeGame(game);
+    else for (const copies of byOwner.values()) mergeGame({ ...game, copies });
   }
-  return retainUnchanged(existing, result);
-}
-
-// Keep presentation/artwork/enrichment caches warm for untouched rows after imports.
-function retainUnchanged(existing: Game[], result: Game[]): Game[] {
-  const before = new Map(existing.map((g) => [g.id, g]));
-  const stable = result.map((next) => {
-    const old = before.get(next.id);
-    return old ? retainUnchangedGame(old, next) : next;
-  });
-  return stable.length === existing.length &&
-    stable.every((g, i) => g === existing[i])
-    ? existing
-    : stable;
+  let changed = result.length !== existing.length;
+  for (const index of refreshedRows) {
+    const previous = existing[index];
+    result[index] = retainUnchangedGame(previous, result[index]);
+    if (previous !== result[index]) changed = true;
+  }
+  return changed ? result : existing;
 }
 
 function retainUnchangedGame(old: Game, next: Game): Game {

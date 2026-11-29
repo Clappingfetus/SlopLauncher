@@ -19,7 +19,7 @@
 </script>
 
 <details class="retro-match" open={!gameId}>
-  <summary
+  <summary id="retro-achievement-match-summary"
     >{gameId
       ? `Linked achievement set · #${gameId}`
       : "Link a RetroAchievements game"}</summary
@@ -62,6 +62,10 @@
     cursor: pointer;
     font-size: 12px;
     color: var(--text);
+  }
+  summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
   }
   p {
     font-size: 12px;

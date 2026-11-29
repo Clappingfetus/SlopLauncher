@@ -11,6 +11,7 @@
   import { sourceNames, type AccountSource, type Game, type Source } from "../lib/types";
   import {
     accountSources,
+    canSyncAccount,
     type AccountState,
     type AccountManager,
   } from "../lib/accounts";
@@ -61,6 +62,7 @@
     key = $state(""),
     steam = $state(""),
     dialog: HTMLDialogElement;
+  let linkRequest: symbol | undefined;
   let connection = $derived(accounts.find((a) => a.source === selected));
   let sourceCounts = $derived(countGamesBySource(games));
   let working = $derived(
@@ -74,10 +76,12 @@
     if (!selected && dialog?.open) dialog.close();
   });
   onDestroy(() => {
+    linkRequest = undefined;
     if (selected && connection?.phase === "signing-in")
       void manager.cancel(selected);
   });
   async function connect(source: AccountSource) {
+    linkRequest = undefined;
     linkError = "";
     selected = source;
     code = "";
@@ -94,11 +98,15 @@
     key = "";
   }
   async function openResource(url: string) {
+    const source = selected;
+    const request = Symbol();
+    linkRequest = request;
+    linkError = "";
     try {
-      linkError = "";
       await openExternal(url);
     } catch (e) {
-      linkError = `Could not open link: ${e}`;
+      if (selected === source && linkRequest === request)
+        linkError = `Could not open link: ${e}`;
     }
   }
   async function submit(event: SubmitEvent) {
@@ -141,7 +149,7 @@
     >
     <button
       class="secondary-button"
-      disabled={disabled || !canConnect || !accounts.some((a) => a.connected)}
+      disabled={disabled || !canConnect || !accounts.some(canSyncAccount)}
       onclick={() => manager.syncAll()}
       ><RefreshCw size={14} />Sync connected sources</button
     >

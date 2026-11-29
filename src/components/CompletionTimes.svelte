@@ -2,7 +2,6 @@
   import { Clock3 } from "@lucide/svelte";
   import type { Game } from "../lib/types";
   import { currentResult, hours } from "../lib/enrichment";
-  import { desktop } from "../lib/backend";
   let { game }: { game: Game } = $props();
   let times = $derived(currentResult(game, "hltb"));
   let estimates = $derived(times?.data);
@@ -37,8 +36,6 @@
         ? "Estimates are temporarily unavailable. View them on HowLongToBeat."
         : times?.status === "not-found" || times?.status === "needs-match"
           ? "No verified estimates yet. Find community times on HowLongToBeat."
-          : desktop
-            ? "Looking for a matching entry…"
-            : "Open HowLongToBeat to view community estimates."}
+          : "Open HowLongToBeat to view community estimates."}
     </p>{/if}
 </section>

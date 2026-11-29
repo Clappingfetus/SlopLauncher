@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { ChevronLeft, ChevronRight, FolderPlus, Search, X } from "@lucide/svelte";
   import type { GameCollection } from "../lib/types";
   import { matchesSearch, searchText, searchWords } from "../lib/search-index";
@@ -18,6 +19,7 @@
   const pageSize = 24;
   let query = $state("");
   let requestedPage = $state(0);
+  let panel = $state<HTMLElement>();
   let searchInput = $state<HTMLInputElement>();
   let choices = $state<HTMLDivElement>();
   let words = $derived(searchWords(query));
@@ -52,9 +54,24 @@
     const next = page + step;
     if (next >= 0 && next <= lastPage) requestedPage = next;
   }
+  export async function revealCollection(id: string) {
+    const currentGame = gameId;
+    await tick();
+    if (gameId !== currentGame || !panel?.isConnected) return;
+    let index = matches.findIndex((collection) => collection.id === id);
+    if (index < 0) {
+      index = collections.findIndex((collection) => collection.id === id);
+      if (index < 0) return;
+      query = "";
+    }
+    requestedPage = Math.floor(index / pageSize);
+    await tick();
+    if (gameId === currentGame && choices?.isConnected)
+      choices.querySelector<HTMLInputElement>(`[data-collection-id="${CSS.escape(id)}"]`)?.focus();
+  }
 </script>
 
-<section class="game-collections" aria-label="Game collections">
+<section class="game-collections" aria-label="Game collections" bind:this={panel}>
   <h2>
     Collections<button class="text-button" {disabled} onclick={oncreate}
       ><FolderPlus size={14} />New collection</button
@@ -125,6 +142,7 @@
           title={collection.rule ? "Membership follows saved group rules" : undefined}
           ><input
             type="checkbox"
+            data-collection-id={collection.id}
             aria-label={`Add to ${collection.name}`}
             checked={collection.gameIds.includes(gameId)}
             disabled={!!collection.rule}

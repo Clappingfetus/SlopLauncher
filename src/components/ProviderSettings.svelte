@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import ConnectionHelp from "./ConnectionHelp.svelte";
   import type { ProviderSetupId } from "../lib/setup";
   import { ExternalLink, LoaderCircle } from "@lucide/svelte";
@@ -29,13 +30,27 @@
     ssPassword = $state(""),
     busy = $state(""),
     message = $state(""),
-    error = $state(false);
+    error = $state(false),
+    helpError = $state("");
+  let helpRequest: symbol | undefined;
+
+  onDestroy(() => {
+    helpRequest = undefined;
+  });
+
+  function clearHelpFeedback() {
+    helpRequest = undefined;
+    helpError = "";
+  }
+
   async function openResource(url: string) {
+    const request = Symbol();
+    helpRequest = request;
+    helpError = "";
     try {
       await openExternal(url);
     } catch (e) {
-      message = String(e);
-      error = true;
+      if (helpRequest === request) helpError = `Could not open link: ${e}`;
     }
   }
   async function save(
@@ -58,16 +73,22 @@
   ) {
     if (busy) return;
     busy = "save";
+    clearHelpFeedback();
     message = "";
     error = false;
     try {
       const updated = await saveProviderConfig(input);
       onchange(updated);
-      sgdb = "";
-      raUsername = raKey = "";
-      secret = "";
-      clientId = "";
-      ssDeveloperId = ssDeveloperPassword = ssUsername = ssPassword = "";
+      // A disconnect submits no draft fields, and inputs remain editable during a save.
+      if (sgdb === input.steamGridDbKey) sgdb = "";
+      if (raUsername === input.retroAchievements?.username) raUsername = "";
+      if (raKey === input.retroAchievements?.apiKey) raKey = "";
+      if (clientId === input.igdbClientId) clientId = "";
+      if (secret === input.igdbClientSecret) secret = "";
+      if (ssDeveloperId === input.screenScraper?.developerId) ssDeveloperId = "";
+      if (ssDeveloperPassword === input.screenScraper?.developerPassword) ssDeveloperPassword = "";
+      if (ssUsername === input.screenScraper?.username) ssUsername = "";
+      if (ssPassword === input.screenScraper?.password) ssPassword = "";
       message =
         "Saved securely. Saved connections will be used when game data is requested.";
     } catch (e) {
@@ -82,6 +103,7 @@
   ) {
     if (busy) return;
     busy = provider;
+    clearHelpFeedback();
     message = "";
     try {
       message = await testProvider(provider);
@@ -334,5 +356,8 @@
       role="status"
     >
       {message}
+    </p>{/if}
+  {#if helpError}<p class="provider-message form-error" role="status">
+      {helpError}
     </p>{/if}
 </section>

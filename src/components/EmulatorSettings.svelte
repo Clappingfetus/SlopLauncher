@@ -33,10 +33,26 @@
     args = $state(""),
     error = $state(""),
     busy = $state(false);
-  const used = (profileId: string) =>
-    games.filter((g) =>
-      g.copies.some((c) => c.emulation?.profileId === profileId),
-    ).length;
+  const pickerRequest = { executable: 0, core: 0 };
+  function invalidatePickers() {
+    pickerRequest.executable++;
+    pickerRequest.core++;
+  }
+  const profileUsage = $derived.by(() => {
+    const counts = new Map<string, number>();
+    const seenProfiles = new Set<string>();
+    for (const game of games) {
+      seenProfiles.clear();
+      for (const copy of game.copies) {
+        const profileId = copy.emulation?.profileId;
+        if (!profileId || seenProfiles.has(profileId)) continue;
+        seenProfiles.add(profileId);
+        counts.set(profileId, (counts.get(profileId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
+  const used = (profileId: string) => profileUsage.get(profileId) ?? 0;
   function edit(profile?: EmulatorProfile) {
     if (busy || disabled) return;
     id = profile?.id ?? crypto.randomUUID();
@@ -50,27 +66,37 @@
     editing = true;
   }
   function preset(next: EmulatorKind) {
+    invalidatePickers();
     kind = next;
     args = emulatorPresets.find((p) => p.id === kind)!.args.join("\n");
   }
-  async function choose(corePicker = false) {
+  async function choose(event: MouseEvent, field: keyof typeof pickerRequest) {
     if (busy || disabled || !editing) return;
-    const target = [id, platform, kind].join(":");
+    const form = (event.currentTarget as HTMLButtonElement).form;
+    const request = ++pickerRequest[field];
+    const isCurrent = () =>
+      form?.isConnected &&
+      editing &&
+      !busy &&
+      !disabled &&
+      request === pickerRequest[field];
     try {
-      const result = await (corePicker
+      const result = await (field === "core"
         ? api.chooseEmulatorCore()
         : api.chooseExecutable());
-      if (result && editing && target === [id, platform, kind].join(":")) {
-        if (corePicker) core = result;
+      if (result && isCurrent()) {
+        if (field === "core") core = result;
         else executable = result;
       }
     } catch (e) {
-      error = String(e);
+      if (isCurrent()) error = String(e);
     }
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (busy || disabled) return;
+    const form = event.currentTarget as HTMLFormElement;
+    invalidatePickers();
     error = "";
     busy = true;
     try {
@@ -87,6 +113,7 @@
           .filter(Boolean),
       };
       await api.validateEmulatorProfile(profile);
+      if (!form.isConnected || disabled) return;
       await onchange(
         profiles.some((p) => p.id === id)
           ? profiles.map((p) => (p.id === id ? profile : p))
@@ -132,10 +159,12 @@
   </div>
   <ConnectionHelp service="emulators" />
   {#if profiles.length}<ul>
-      {#each profiles as profile (profile.id)}<li>
+      {#each profiles as profile (profile.id)}
+        {@const gameCount = used(profile.id)}
+        <li>
           <div>
             <strong>{profile.name}</strong><span
-              >{consoleName(profile.platform)} · {used(profile.id)} games</span
+              >{consoleName(profile.platform)} · {gameCount} games</span
             >
           </div>
           <button
@@ -146,8 +175,8 @@
           ><button
             class="icon-button"
             aria-label={`Remove ${profile.name}`}
-            disabled={disabled || busy || editing || !!used(profile.id)}
-            title={used(profile.id)
+            disabled={disabled || busy || editing || gameCount > 0}
+            title={gameCount
               ? "Choose a different profile for its games before removing this profile."
               : "Remove emulator profile"}
             onclick={() => remove(profile.id)}><Trash2 size={14} /></button
@@ -193,13 +222,16 @@
             <input
               aria-label="Emulator executable"
               bind:value={executable}
+              oninput={() => {
+                pickerRequest.executable++;
+              }}
               required
               placeholder="C:\Emulators\emulator.exe"
             /><button
               type="button"
               class="secondary-button"
               aria-label="Choose emulator executable"
-              onclick={() => choose()}><FolderOpen size={15} /></button
+              onclick={(event) => choose(event, "executable")}><FolderOpen size={15} /></button
             >
           </div></label
         >
@@ -209,13 +241,16 @@
               <input
                 aria-label="RetroArch core DLL"
                 bind:value={core}
+                oninput={() => {
+                  pickerRequest.core++;
+                }}
                 required
                 placeholder="C:\RetroArch\cores\core_libretro.dll"
               /><button
                 type="button"
                 class="secondary-button"
                 aria-label="Choose RetroArch core"
-                onclick={() => choose(true)}><FolderOpen size={15} /></button
+                onclick={(event) => choose(event, "core")}><FolderOpen size={15} /></button
               >
             </div></label
           >
@@ -241,7 +276,10 @@
             class="secondary-button"
             type="button"
             disabled={busy}
-            onclick={() => (editing = false)}><X size={14} />Cancel</button
+            onclick={() => {
+              error = "";
+              editing = false;
+            }}><X size={14} />Cancel</button
           ><button class="primary-button" disabled={busy}>Save profile</button>
         </div>
       </fieldset>

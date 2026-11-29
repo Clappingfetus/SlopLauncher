@@ -13,6 +13,7 @@
   import PlayActivity from "./components/PlayActivity.svelte";
   import { applySteamHistory, type ActivitySource } from "./lib/play-activity";
   import ReviewRatings from "./components/ReviewRatings.svelte";
+  import MetadataCredits from "./components/MetadataCredits.svelte";
   import { version as appVersion } from "../package.json";
   import { onMount, tick, untrack } from "svelte";
   import {
@@ -53,6 +54,7 @@
   } from "@lucide/svelte";
   import Cover from "./components/Cover.svelte";
   import HomeScreen from "./components/HomeScreen.svelte";
+  import LaunchSplash from "./components/LaunchSplash.svelte";
   import {
     createHomeShelfBuilder,
     homeCollectionMembers,
@@ -76,6 +78,7 @@
     reconcileDuplicateFlags,
   } from "./lib/duplicate-flags";
   import { InstallationWatch } from "./lib/installation-watch";
+  import { folderIdentity } from "./lib/folders";
   import { launchAction } from "./lib/launch-action";
   import { draggedGameId, endGameDrag, GAME_DRAG_TYPE } from "./lib/game-drag";
   import BanishedGames from "./components/BanishedGames.svelte";
@@ -86,6 +89,7 @@
   } from "./lib/banishment";
   import GameMenu from "./components/GameMenu.svelte";
   import ArtworkPicker from "./components/ArtworkPicker.svelte";
+  import ScreenshotThumbnail from "./components/ScreenshotThumbnail.svelte";
   import { artworkCatalogState } from "./lib/backend";
   import EnrichmentStatus from "./components/EnrichmentStatus.svelte";
   import Achievements from "./components/Achievements.svelte";
@@ -96,7 +100,7 @@
     isLibraryResource,
     libraryResourceEnabled,
   } from "./lib/gaps";
-  import { artworkIdentity, selectedArtwork } from "./lib/artwork";
+  import { artworkIdentity } from "./lib/artwork";
   import AppLogo from "./components/AppLogo.svelte";
   import ThemePicker from "./components/ThemePicker.svelte";
   import EmulatorSettings from "./components/EmulatorSettings.svelte";
@@ -164,6 +168,8 @@
   import { sourceIcons } from "./lib/source-icons";
   import { countGamesBySource } from "./lib/source-counts";
 
+  let { showLaunchSplash = false }: { showLaunchSplash?: boolean } = $props();
+  let launching = $state(untrack(() => showLaunchSplash));
   let homeLibraryWidth = $state(900);
   let games = $state.raw<Game[]>([]),
     settings = $state<Settings>({ ...defaultSettings }),
@@ -272,20 +278,27 @@
   let searchInput = $state<HTMLInputElement>();
   let libraryTitle = $state<HTMLHeadingElement>();
   let detailsTitle = $state<HTMLHeadingElement>();
+  let dialogCloseButton = $state<HTMLButtonElement>();
+  let screenshotGrid = $state<HTMLDivElement>();
   let filtersToggle = $state<HTMLButtonElement>();
   let addMode = $state<"pc" | "emulated">("pc");
   let addTitle = $state(""),
     addPath = $state(""),
     addSteamId = $state(""),
     metadataId = $state(""),
-    formError = $state(""),
-    screenshot = $state(""),
-    screenshotIndex = $state(0);
+    formError = $state("");
+  let screenshotIndex = $state(0);
+  let viewedScreenshot = $state("");
+  let screenshotLoadFailed = $state(false);
+  let screenshotOpener: { index: number; image: string } | undefined;
   let toastTimer: ReturnType<typeof setTimeout>;
+  type ProviderMatchKey = Exclude<keyof NonNullable<Game["providerIds"]>, "pcgwTitle">;
+  let providerMatchErrors = $state<Partial<Record<ProviderMatchKey, string>>>({});
   let metadataQuery = $state(""),
-    metadataSearchResult = $state.raw<{
+    metadataMatchIdentity = $state<string>(),
+    metadataSearch = $state.raw<{
       scope: string;
-      outcome:
+      outcome?:
         | { matches: Awaited<ReturnType<typeof api.searchMetadata>> }
         | { error: string };
     }>();
@@ -299,6 +312,7 @@
     gameIds: [],
   });
   let smartCollectionDraft = $state<GameCollection | undefined>();
+  let gameCollections = $state<ReturnType<typeof GameCollections>>();
   let collections = $derived(demoMode ? [] : (settings.collections ?? []));
   let activeCollection = $derived(
     isCollectionFilter(filter)
@@ -310,13 +324,18 @@
   );
   let sourceCounts = $derived(countGamesBySource(browsableGames));
   let gameIndex = $derived(new Map(games.map((g) => [g.id, g])));
-  let metadataSearchScope = $derived.by(() => {
+  let metadataGameIdentity = $derived.by(() => {
     const game = selectedId && gameIndex.get(selectedId);
-    return game ? JSON.stringify([discoveryIdentity(game), metadataQuery.trim()]) : "";
+    return game && !game.metadataLocked ? discoveryIdentity(game) : undefined;
   });
+  let metadataSearchScope = $derived(
+    metadataGameIdentity
+      ? JSON.stringify([metadataGameIdentity, metadataQuery.trim()])
+      : "",
+  );
   let metadataSearchOutcome = $derived(
-    metadataSearchResult?.scope === metadataSearchScope
-      ? metadataSearchResult?.outcome
+    metadataSearch?.scope === metadataSearchScope
+      ? metadataSearch?.outcome
       : undefined,
   );
   let artworkRequests = $state<string[]>([]);
@@ -525,11 +544,15 @@
     slot?: "cover" | "hero";
   } | null>(null);
   let artworkSlot = $state<"cover" | "hero">("cover");
-  let uninstallRequest = $state<{
+  let uninstallPreview = $state.raw<(() => boolean) | null>(null);
+  type UninstallRequest = {
     gameId: string;
     copyId: string;
+    epoch: number;
+    identity: string;
     plan: api.UninstallPlan;
-  } | null>(null);
+  };
+  let uninstallRequest = $state.raw<UninstallRequest | null>(null);
   let contextGame = $derived.by(() => {
     const state = contextMenu;
     if (!state) return undefined;
@@ -597,14 +620,37 @@
     id: number | undefined,
   ) {
     const game = gameIndex.get(gameId);
-    if (!game) return;
+    const copy = game?.copies.find((copy) => copy.id === copyId);
+    if (
+      !game ||
+      copy?.source !== "emulated" ||
+      !copy.emulation ||
+      copy.emulation.retroAchievementsGameId === id
+    )
+      return;
+    const updated = {
+      ...copy,
+      emulation: { ...copy.emulation, retroAchievementsGameId: id },
+    };
+    const summary = document.getElementById("retro-achievement-match-summary");
+    const active = document.activeElement;
+    const restoreFocus = active && summary?.parentElement?.contains(active);
     updateGame(gameId, {
-      copies: game.copies.map((c) =>
-        c.id === copyId && c.source === "emulated" && c.emulation
-          ? { ...c, emulation: { ...c.emulation, retroAchievementsGameId: id } }
-          : c,
-      ),
+      copies: game.copies.map((c) => (c === copy ? updated : c)),
     });
+    if (restoreFocus && selected) {
+      const expected = identity(selected, "retroachievements", achievementRevision);
+      // The link change remounts the keyed achievements panel.
+      void tick().then(() => {
+        if (
+          !active.isConnected &&
+          document.activeElement === document.body &&
+          selected &&
+          identity(selected, "retroachievements", achievementRevision) === expected
+        )
+          document.getElementById("retro-achievement-match-summary")?.focus();
+      });
+    }
   }
   let resolvedCollections = $derived(
     resolveCollections(collections, presentedGames, clockTime),
@@ -681,6 +727,7 @@
   const homeScrolls = new Map<string, number>();
   const buildHomeShelves = createHomeShelfBuilder();
   let detailsOrigin = $state<"home" | "library">("home");
+  let detailsFromSearch = false;
   let homeGames = $derived.by(() => {
     if (!settings.hideDuplicateGames) return collapsedBrowsable;
     return collapsedBrowsable.map((g) => {
@@ -805,45 +852,106 @@
     artworkSlot = slot;
     openModal("artwork");
   }
-  const installWatch = new InstallationWatch();
+  type InstallationCheck = {
+    confirmedCopies: Set<string>;
+    laterScan?: Promise<void>;
+    laterSteamRefresh?: Promise<void>;
+  };
+  const installWatch = new InstallationWatch((id) => gameIndex.get(id));
   let checkingInstalls = $state(false);
   let lastInstallCheck = 0;
+  let lastSteamInstallCheck = 0;
+  let activeDiscoveryCheck: InstallationCheck | undefined;
+  let hasSteamCopy = $derived(
+    games.some((game) => game.copies.some((copy) => copy.source === "steam")),
+  );
   async function refreshInstalls() {
+    const now = Date.now();
     if (
       checkingInstalls ||
       busy ||
       demoMode ||
       !api.desktop ||
-      !ready ||
-      Date.now() - lastInstallCheck < 30_000
+      !ready
     )
       return;
-    const requested = installWatch.pending(games);
-    if (!requested.length) return;
+    const folderPaths = settings.libraryFolders ?? {};
+    const folders = JSON.stringify(folderPaths);
+    // A successful check saves the library, including its settings.
+    if (folders !== JSON.stringify(savedLibraryFolders)) return;
+    const requested =
+      now - lastInstallCheck >= 30_000 ? installWatch.pending(now) : [];
+    // Steam installs can start in Steam itself, without a launcher watch.
+    const checkSteam = now - lastSteamInstallCheck >= 60_000 && hasSteamCopy;
+    if (!requested.length && !checkSteam) return;
+    const sources = new Set(requested.map(({ watch }) => watch.source));
+    if (checkSteam) {
+      sources.add("steam");
+      lastSteamInstallCheck = now;
+    }
+    const before = games;
     const epoch = libraryEpoch;
-    const folders = JSON.stringify(settings.libraryFolders ?? {});
+    const check: InstallationCheck = { confirmedCopies: new Set() };
+    activeDiscoveryCheck = check;
     checkingInstalls = true;
-    lastInstallCheck = Date.now();
+    if (requested.length) lastInstallCheck = now;
+    const olderMissingCheck = checkSteam ? activeInstallationCheck : undefined;
+    let finishSteamRefresh: (() => void) | undefined;
+    if (olderMissingCheck) {
+      olderMissingCheck.laterSteamRefresh = new Promise<void>((resolve) => {
+        finishSteamRefresh = resolve;
+      });
+    }
     try {
-      const report = await api.scanInstalled(settings.libraryFolders ?? {}, [
-        ...new Set(requested.map((job) => job.source)),
-      ]);
+      const report = await api.scanInstalled(folderPaths, [...sources]);
+      // Give the newer manual scan the first chance to apply its evidence.
+      if (report.games.length && check.laterScan) await check.laterScan;
       if (
         epoch !== libraryEpoch ||
         demoMode ||
-        folders !== JSON.stringify(settings.libraryFolders ?? {})
+        folders !== JSON.stringify(settings.libraryFolders ?? {}) ||
+        folders !== JSON.stringify(savedLibraryFolders)
       )
         return;
-      const updated = installWatch.apply(games, report.games, requested);
+      const discoveries = check.confirmedCopies.size
+        ? report.games.map((game) => {
+            const copies = game.copies.filter((copy) => !check.confirmedCopies.has(copy.id));
+            return copies.length === game.copies.length ? game : { ...game, copies };
+          })
+        : report.games;
+      const watched = requested.length
+        ? installWatch.apply(games, discoveries, requested)
+        : games;
+      const steam = checkSteam
+        ? currentDiscoveries(before, discoveries.filter((game) =>
+            game.copies.length > 0 && game.copies.every((copy) =>
+              copy.source === "steam" && copy.installed && copy.available !== false,
+            ),
+          ))
+        : [];
+      if (olderMissingCheck && olderMissingCheck === activeInstallationCheck) {
+        // An unchanged Steam result still confirms that the copy is present.
+        for (const game of steam)
+          for (const copy of game.copies)
+            olderMissingCheck.confirmedCopies.add(copy.id);
+      }
+      const updated = mergeDiscovered(watched, steam, {
+        addNewGames: false,
+        updateArtwork: false,
+      });
       if (updated !== games) {
+        const foundWatchedInstall = watched !== games;
         games = updated;
         persist();
-        notify("Installation detected. Your library is ready to play.");
+        if (foundWatchedInstall)
+          notify("Installation detected. Your library is ready to play.");
       }
     } catch {
       /* Keep the last known state and retry on the next bounded check. */
     } finally {
+      activeDiscoveryCheck = undefined;
       checkingInstalls = false;
+      finishSteamRefresh?.();
     }
   }
   const pendingUninstalls = new Map<
@@ -851,8 +959,14 @@
     { gameId: string; copyId: string; startedAt: number }
   >();
   let checkingInstallations = false;
+  let queuedInstallationCheckEpoch: number | undefined;
+  let activeInstallationCheck: InstallationCheck | undefined;
   async function refreshUninstalls(all = false) {
-    if (checkingInstallations || demoMode || !api.desktop || !ready) return;
+    if (demoMode || !api.desktop || !ready) return;
+    if (checkingInstallations) {
+      if (all) queuedInstallationCheckEpoch = libraryEpoch;
+      return;
+    }
     for (const [key, job] of pendingUninstalls) {
       if (
         Date.now() - job.startedAt >= 30 * 60_000 ||
@@ -862,88 +976,194 @@
       )
         pendingUninstalls.delete(key);
     }
-    const copies = all
-      ? games.flatMap((g) =>
-          g.copies
-            .filter((c) => c.installed && !c.emulation)
-            .map((c) => ({ gameId: g.id, copyId: c.id })),
-        )
-      : [...pendingUninstalls.values()].filter(
-          (v) => Date.now() - v.startedAt < 30 * 60_000,
-        );
-    if (!copies.length) return;
+    if (!all && !pendingUninstalls.size) return;
     const epoch = libraryEpoch;
     checkingInstallations = true;
     try {
+      // The native probe reads SQLite, including games just added by a scan.
+      let write: typeof persistence;
+      do {
+        write = persistence;
+        await write;
+      } while (epoch === libraryEpoch && write !== persistence);
+      if (epoch !== libraryEpoch || demoMode || failedWrites.has("library")) return;
+      const copies = all
+        ? games.flatMap((g) =>
+            g.copies
+              .filter((c) => c.installed && !c.emulation)
+              .map((c) => ({ gameId: g.id, copyId: c.id })),
+          )
+        : [...pendingUninstalls.values()].filter(
+            (v) => Date.now() - v.startedAt < 30 * 60_000,
+          );
+      if (!copies.length) return;
+      const gamesAtCheck = gameIndex;
+      const check: InstallationCheck = {
+        confirmedCopies: new Set(),
+      };
+      activeInstallationCheck = check;
       const statuses = await api.checkInstallations(copies);
-      if (epoch !== libraryEpoch || demoMode) return;
-      const missing = new Map(
-        statuses.map((s) => [s.gameId + ":" + s.copy.id, s.copy]),
-      );
-      let changed = false;
-      games = games.map((g) => {
-        let updated = false;
-        const copies = g.copies.map((c) => {
-          const next = missing.get(g.id + ":" + c.id);
-          if (
-            next &&
-            c.source === next.source &&
-            c.sourceId === next.sourceId &&
-            c.installPath === next.installPath &&
-            c.executable === next.executable &&
-            c.installed
-          ) {
-            updated = changed = true;
-            pendingUninstalls.delete(g.id + ":" + c.id);
-            return { ...c, installed: false, installSizeBytes: undefined };
-          }
-          return c;
-        });
-        return updated ? { ...g, copies } : g;
+      // A newer Steam refresh can confirm an installation even without a write.
+      if (check.laterSteamRefresh && statuses.some(({ copy }) => copy.source === "steam"))
+        await check.laterSteamRefresh;
+      // Give a newer manual scan the same chance to confirm its installations.
+      if (statuses.length && check.laterScan) await check.laterScan;
+      if (epoch !== libraryEpoch || demoMode || !statuses.length) return;
+      // Applying these results saves a full snapshot. A failed folder edit
+      // should still require an explicit retry.
+      if (JSON.stringify(settings.libraryFolders ?? {}) !== JSON.stringify(savedLibraryFolders))
+        return;
+      const currentGames = gameIndex;
+      const missing = new Map<string, Set<string>>();
+      for (const { gameId, copy: reported } of statuses) {
+        if (check.confirmedCopies.has(reported.id)) continue;
+        const original = gamesAtCheck.get(gameId);
+        const current = currentGames.get(gameId);
+        const originalCopy = original?.copies.find((c) => c.id === reported.id);
+        const currentCopy = current?.copies.find((c) => c.id === reported.id);
+        if (
+          !original || !current || !originalCopy || !currentCopy?.installed ||
+          // A scan can refresh the installation size without moving the game.
+          originalCopy.installSizeBytes !== currentCopy.installSizeBytes ||
+          gameContextIdentity(original, originalCopy) !== gameContextIdentity(current, currentCopy) ||
+          currentCopy.source !== reported.source ||
+          currentCopy.sourceId !== reported.sourceId ||
+          currentCopy.installPath !== reported.installPath ||
+          currentCopy.executable !== reported.executable
+        )
+          continue;
+        let copyIds = missing.get(gameId);
+        if (!copyIds) missing.set(gameId, (copyIds = new Set()));
+        copyIds.add(currentCopy.id);
+        pendingUninstalls.delete(versionKey(gameId, currentCopy.id));
+      }
+      if (!missing.size) return;
+      games = games.map((game) => {
+        const copyIds = missing.get(game.id);
+        if (!copyIds) return game;
+        const copies = game.copies.map((copy) =>
+          copyIds.has(copy.id)
+            ? { ...copy, installed: false, installSizeBytes: undefined }
+            : copy,
+        );
+        return { ...game, copies };
       });
-      if (changed) persist();
+      persist();
     } catch {
       /* A failed source probe keeps the known installation evidence. */
     } finally {
+      activeInstallationCheck = undefined;
       checkingInstallations = false;
+      const queuedEpoch = queuedInstallationCheckEpoch;
+      queuedInstallationCheckEpoch = undefined;
+      if (queuedEpoch === libraryEpoch) void refreshUninstalls(true);
     }
   }
+  function clearUninstallPreview() {
+    uninstallPreview = null;
+    busy = "";
+  }
+  $effect(() => {
+    if (uninstallPreview && !uninstallPreview()) clearUninstallPreview();
+  });
   async function prepareUninstall(game: Game) {
     const copy = preferredCopy(game);
-    if (!copy || uninstallUnavailable(game)) return;
+    const original = gameIndex.get(game.id);
+    if (busy || modal || !copy || !original || uninstallUnavailable(game))
+      return;
+    const scope = { page, filter, selectedId, epoch: libraryEpoch };
+    const originalCopy = original.copies.find((candidate) => candidate.id === copy.id);
+    if (!originalCopy) return;
+    const identity = gameContextIdentity(original, originalCopy);
+    const current = () => {
+      if (
+        uninstallPreview !== current ||
+        scope.epoch !== libraryEpoch ||
+        demoMode ||
+        scope.page !== page ||
+        scope.filter !== filter ||
+        scope.selectedId !== selectedId ||
+        modal
+      )
+        return false;
+      if (
+        scope.selectedId &&
+        (selected?.id !== game.id || preferredCopy(selected)?.id !== copy.id)
+      )
+        return false;
+      const latest = gameIndex.get(game.id);
+      return (
+        !!latest &&
+        identity === gameContextIdentity(
+          latest,
+          latest.copies.find((candidate) => candidate.id === copy.id),
+        )
+      );
+    };
+    uninstallPreview = current;
     busy = `uninstall-plan:${game.id}`;
     try {
       await persistence;
+      if (!current()) return;
+      if (failedWrites.has("library"))
+        throw new Error("Retry saving your library before preparing to uninstall.");
       const plan = await api.planUninstall(game.id, copy.id);
-      if (!gameIndex.get(game.id)?.copies.some((c) => c.id === copy.id)) return;
-      uninstallRequest = { gameId: game.id, copyId: copy.id, plan };
+      if (!current()) return;
+      uninstallRequest = {
+        gameId: game.id,
+        copyId: copy.id,
+        epoch: scope.epoch,
+        identity,
+        plan,
+      };
       openModal("uninstall");
     } catch (e) {
-      notify(String(e), true);
+      if (current()) notify(String(e), true);
     } finally {
-      busy = "";
+      if (uninstallPreview === current) clearUninstallPreview();
     }
   }
+  function uninstallIdentityCurrent(request: UninstallRequest) {
+    if (demoMode || libraryEpoch !== request.epoch) return false;
+    const game = gameIndex.get(request.gameId);
+    const copy = game?.copies.find((candidate) => candidate.id === request.copyId);
+    return !!game && !!copy &&
+      gameContextIdentity(game, copy) === request.identity;
+  }
+  $effect(() => {
+    if (modal === "uninstall" && uninstallRequest &&
+        !uninstallIdentityCurrent(uninstallRequest)) closeModal();
+  });
   async function confirmUninstall() {
     const request = uninstallRequest;
-    if (!request || busy) return;
+    if (!request || busy || modal !== "uninstall") return;
+    const dialogIsCurrent = () =>
+      modal === "uninstall" && uninstallRequest === request;
     busy = `uninstall:${request.gameId}`;
+    formError = "";
     try {
       await persistence;
+      if (!dialogIsCurrent() || !uninstallIdentityCurrent(request)) return;
+      if (failedWrites.has("library"))
+        throw new Error("Close this dialog and retry saving your library before opening the uninstaller.");
       const message = await api.uninstallGame(
         request.gameId,
         request.copyId,
         request.plan.token,
       );
-      pendingUninstalls.set(request.gameId + ":" + request.copyId, {
+      if (!uninstallIdentityCurrent(request)) return;
+      pendingUninstalls.set(versionKey(request.gameId, request.copyId), {
         gameId: request.gameId,
         copyId: request.copyId,
         startedAt: Date.now(),
       });
-      closeModal();
-      notify(message);
+      if (dialogIsCurrent()) {
+        closeModal();
+        notify(message);
+      }
     } catch (e) {
-      formError = String(e);
+      if (dialogIsCurrent() && uninstallIdentityCurrent(request))
+        formError = String(e);
     } finally {
       busy = "";
     }
@@ -961,7 +1181,10 @@
       g.id === version.game.id ? { ...g, preferredCopy: copyId } : g,
     );
     selectedId = version.game.id;
-    window.history.replaceState({ slopGame: selectedId }, "");
+    window.history.replaceState(
+      { slopGame: selectedId, slopSearch: detailsFromSearch },
+      "",
+    );
     persist();
   }
   let groupingMode = $derived(
@@ -1032,14 +1255,6 @@
     void $artworkCatalogState;
     return api.failedArtwork();
   });
-  let artworkCredits = $derived(
-    selected
-      ? (["cover", "hero"] as const).flatMap((slot) => {
-          const asset = selectedArtwork(selected!, slot);
-          return asset?.page ? [{ ...asset, slot }] : [];
-        })
-      : [],
-  );
   let title = $derived(
     homeShelfFilter
       ? (homeShelves.find((s) => s.id === homeShelfFilter)?.title ?? "Library")
@@ -1127,11 +1342,13 @@
     // Svelte's snapshot already detaches reactive state. A second deep clone
     // doubles allocation for every edit/import in a large library.
     const snapshot = $state.snapshot({ games, settings });
+    const epoch = libraryEpoch;
     persistence = persistence
       .catch(() => {})
       .then(() => api.saveLibrary(snapshot))
       .then(() => {
         saved([], true);
+        recordSavedFolders(snapshot.settings.libraryFolders, epoch);
       })
       .catch((e) => {
         failed(["library"]);
@@ -1142,16 +1359,29 @@
     if (demoMode || !ready) return;
     saveStatus = "saving";
     const snapshot = $state.snapshot(settings);
+    const epoch = libraryEpoch;
     persistence = persistence
       .catch(() => {})
       .then(() => api.saveSettings(snapshot))
       .then(() => {
         saved(["settings", "theme"]);
+        recordSavedFolders(snapshot.libraryFolders, epoch);
       })
       .catch((e) => {
         failed(["settings"]);
         notify(`Could not save settings: ${e}`, true);
       });
+  }
+  function retryPendingSave() {
+    if (toastError && toast.startsWith("Could not save ")) toast = "";
+    if (demoMode || (failedWrites.size === 1 && failedWrites.has("theme")))
+      setTheme(settings.theme);
+    else if (
+      failedWrites.has("settings") &&
+      [...failedWrites].every((scope) => scope === "settings" || scope === "theme")
+    )
+      persistSettings();
+    else persist();
   }
   function updateGame(id: string, changes: Partial<Game>) {
     games = games.map((g) => (g.id === id ? { ...g, ...changes } : g));
@@ -1179,25 +1409,72 @@
         notify(`Could not save your theme: ${error}`, true);
       });
   }
-  function setProviderId(
-    provider:
-      | "igdb"
-      | "steamgriddb"
-      | "hltb"
-      | "screenscraper"
-      | "screenScraperSystem"
-      | "gogReviews",
-    text: string,
+  function setProviderMatch(provider: ProviderMatchKey, input: HTMLInputElement) {
+    const text = input.value.trim();
+    switch (provider) {
+      case "metacriticSlug":
+        if (text && !/^[a-zA-Z0-9_-]{1,200}$/.test(text)) {
+          providerMatchErrors[provider] = "Enter the slug from the Metacritic game URL.";
+          return;
+        }
+        saveProviderMatch(input, provider, text || undefined);
+        return;
+      case "opencriticPath":
+        if (text && !/^[1-9]\d*\/[a-zA-Z0-9_-]{1,200}$/.test(text)) {
+          providerMatchErrors[provider] = "Enter the number and slug after /game/ in the OpenCritic URL.";
+          return;
+        }
+        saveProviderMatch(input, provider, text || undefined);
+        return;
+      case "nexus": {
+        const domain = text.toLowerCase() || undefined;
+        if (domain && !/^[a-z0-9][a-z0-9-]{0,99}$/.test(domain)) {
+          providerMatchErrors[provider] = "Enter the game name from its Nexus URL, or leave it blank.";
+          return;
+        }
+        saveProviderMatch(input, provider, domain);
+        return;
+      }
+      default: {
+        const id = text ? Number(text) : undefined;
+        if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) {
+          providerMatchErrors[provider] = "Enter a positive numeric game ID, or leave it blank.";
+          return;
+        }
+        saveProviderMatch(input, provider, id);
+      }
+    }
+  }
+  function saveProviderMatch<Key extends ProviderMatchKey>(
+    input: HTMLInputElement,
+    provider: Key,
+    value: NonNullable<Game["providerIds"]>[Key],
   ) {
-    if (!selected) return;
-    const id = text.trim() ? Number(text) : undefined;
-    if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) {
-      notify("Enter a positive numeric game ID, or leave it blank.", true);
+    const game = selected;
+    if (!game) return;
+    delete providerMatchErrors[provider];
+    input.value = value?.toString() ?? "";
+    if (game.providerIds?.[provider] === value) return;
+    updateGame(game.id, {
+      providerIds: { ...game.providerIds, [provider]: value },
+    });
+  }
+  async function finishGameDetails() {
+    const section = dialog.querySelector<HTMLDetailsElement>("[data-provider-matches]");
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && section?.contains(active)) {
+      active.blur();
+      await tick();
+      if (modal !== "metadata") return;
+    }
+    const invalid = section?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+    if (section && invalid) {
+      section.open = true;
+      invalid.focus({ preventScroll: true });
+      invalid.closest("label")?.scrollIntoView({ block: "center" });
       return;
     }
-    updateGame(selected.id, {
-      providerIds: { ...selected.providerIds, [provider]: id },
-    });
+    closeModal();
   }
   function removeManualGame() {
     if (
@@ -1307,11 +1584,17 @@
   function commitCollection(value: GameCollection) {
     if (demoMode) return;
     const existing = collections.some((c) => c.id === value.id);
-    settings.collections = saveCollection(collections, value, games);
-    persistSettings();
+    const updated = saveCollection(collections, value, games);
+    const changed = updated !== collections;
+    if (changed) settings.collections = updated;
+    if (changed || failedWrites.has("settings")) persistSettings();
     smartCollectionDraft = undefined;
     closeModal();
-    if (!existing && !selectedId) navigate(`collection:${value.id}`);
+    if (!existing) {
+      if (!selectedId) navigate(`collection:${value.id}`);
+      else if (value.gameIds.includes(selectedId))
+        void gameCollections?.revealCollection(value.id);
+    }
     notify(existing ? "Collection saved." : "Collection created.");
   }
   function deleteCollection() {
@@ -1433,7 +1716,12 @@
       );
       const added = result.addedCount;
       if (!added) {
-        notify("Selected games are already in this collection.");
+        if (failedWrites.has("settings")) {
+          persistSettings();
+          notify("Retrying collection save…");
+        } else {
+          notify("Selected games are already in this collection.");
+        }
         return;
       }
       settings.collections = result.collections;
@@ -1461,7 +1749,10 @@
   }
   async function mutateBlacklist(restore: boolean, ids: string[]) {
     if (libraryMutation || demoMode) return;
+    formError = "";
+    // Both commands replace the in-memory library with the saved database state.
     if (notesSaveTimer) persist();
+    else if (failedWrites.size) retryPendingSave();
     flushEnrichment();
     manualMetadata.clear();
     libraryEpoch++;
@@ -1473,6 +1764,10 @@
     endGameDrag();
     try {
       await persistence;
+      if (failedWrites.size) {
+        formError = "Your changes could not be saved. Try again.";
+        return;
+      }
       const result = restore
         ? await api.unbanishGames(ids)
         : await api.banishGames(ids);
@@ -1480,6 +1775,7 @@
       banishedGames = result.banished;
       games = result.library.games;
       settings = { ...defaultSettings, ...result.library.settings };
+      savedLibraryFolders = result.library.settings.libraryFolders ?? {};
       if (restore)
         restoringIds = new Set([
           ...restoringIds,
@@ -1499,15 +1795,13 @@
           : "Games banished. Cached artwork and metadata removed.",
       );
     } catch (error) {
-      notify(
-        `Could not ${restore ? "restore" : "banish"} games: ${error}`,
-        true,
-      );
+      formError = `Could not ${restore ? "restore" : "banish"} games: ${error}`;
+      return;
     } finally {
       ready = true;
       libraryMutation = false;
-      if (restore) void refreshSteamHistory(true, false);
     }
+    if (restore) void refreshSteamHistory(true, false);
   }
   $effect(() => {
     if (!selectionIds.size) return;
@@ -1583,20 +1877,6 @@
     );
     persistSettings();
   }
-  function setNexusDomain(text: string) {
-    if (!selected) return;
-    const domain = text.trim().toLowerCase() || undefined;
-    if (domain && !/^[a-z0-9][a-z0-9-]{0,99}$/.test(domain)) {
-      notify(
-        "Enter the game name from its Nexus URL, or leave it blank.",
-        true,
-      );
-      return;
-    }
-    updateGame(selected.id, {
-      providerIds: { ...selected.providerIds, nexus: domain },
-    });
-  }
   function navigate(value: Filter) {
     homeShelfFilter = null;
     clearSelection();
@@ -1665,16 +1945,31 @@
     window.history.replaceState({}, "");
   }
   function popstate() {
+    const returnToSearch = selectedId !== null && detailsFromSearch;
     const id = window.history.state?.slopGame;
-    selectedId = typeof id === "string" && gameIndex.has(id) ? id : null;
+    const nextId = typeof id === "string" && gameIndex.has(id) ? id : null;
+    if (modal && !libraryMutation && nextId !== selectedId) closeModal();
+    selectedId = nextId;
+    detailsFromSearch =
+      selectedId !== null && window.history.state?.slopSearch === true;
     if (selectedId) page = detailsOrigin;
+    if (detailsFromSearch || (returnToSearch && !selectedId))
+      focusSearchNavigation(selectedId);
+  }
+  function focusSearchNavigation(id: string | null) {
+    void tick().then(() => {
+      if (selectedId !== id || modal) return;
+      if (id) detailsTitle?.focus({ preventScroll: true });
+      else if (page === "library") searchInput?.focus({ preventScroll: true });
+    });
   }
   function openModal(value: typeof modal) {
+    if (modal === "metadata") closeModal();
     formError = "";
     if (value === "metadata") {
       metadataId = String(selected?.metadataId ?? "");
       metadataQuery = selected?.title ?? "";
-      metadataSearchResult = undefined;
+      metadataSearch = undefined;
     }
     modal = value;
     if (value === "artwork" && artworkGame)
@@ -1697,9 +1992,36 @@
     else delete artwork[slot];
     updateGame(current.id, { artwork });
   }
+  function discardMetadataSearch() {
+    metadataSearch = undefined;
+    if (busy === "search-metadata") {
+      metadataRequest++;
+      busy = "";
+    }
+  }
+  function changeMetadataQuery(value: string) {
+    if (value.trim() !== metadataQuery.trim()) discardMetadataSearch();
+    metadataQuery = value;
+  }
+  $effect.pre(() => {
+    if (metadataSearch && metadataSearch.scope !== metadataSearchScope)
+      discardMetadataSearch();
+    if (metadataMatchIdentity && metadataMatchIdentity !== metadataGameIdentity) {
+      metadataMatchIdentity = undefined;
+      metadataRequest++;
+      if (busy === "metadata") busy = "";
+    }
+  });
   async function searchMetadata() {
     const query = metadataQuery.trim();
-    if (busy || !api.desktop || demoMode || !metadataSearchScope || !query)
+    if (
+      busy ||
+      !api.desktop ||
+      demoMode ||
+      selected?.metadataLocked ||
+      !metadataSearchScope ||
+      !query
+    )
       return;
     const request = ++metadataRequest,
       epoch = libraryEpoch,
@@ -1711,42 +2033,80 @@
       scope === metadataSearchScope;
     busy = "search-metadata";
     formError = "";
-    metadataSearchResult = undefined;
+    metadataSearch = { scope };
     try {
       const matches = await api.searchMetadata(query);
-      if (current()) metadataSearchResult = { scope, outcome: { matches } };
+      if (current()) metadataSearch = { scope, outcome: { matches } };
     } catch (e) {
-      if (current())
-        metadataSearchResult = { scope, outcome: { error: String(e) } };
+      if (current()) metadataSearch = { scope, outcome: { error: String(e) } };
     } finally {
       if (request === metadataRequest) busy = "";
     }
   }
+  const maxSteamAppId = 0xffffffff;
+  const steamAppIdError = "Enter a Steam app ID from 1 to 4,294,967,295.";
+  let steamAppIdInvalid = $derived(formError === steamAppIdError);
+  let canApplyMetadataId = $derived(!busy && !demoMode && api.desktop && !!metadataId);
+  function validSteamAppId(id: number) {
+    return Number.isInteger(id) && id > 0 && id <= maxSteamAppId;
+  }
   async function applyMatch(id: number) {
-    if (!selected || busy) return;
+    const matchIdentity = metadataGameIdentity;
+    if (!selected || !matchIdentity || busy) return;
+    if (!validSteamAppId(id)) {
+      formError = steamAppIdError;
+      return;
+    }
     const request = ++metadataRequest,
       game = selected;
+    const current = () =>
+      request === metadataRequest &&
+      modal === "metadata" &&
+      matchIdentity === metadataGameIdentity;
+    metadataMatchIdentity = matchIdentity;
     busy = "metadata";
     formError = "";
     try {
-      await enrich(game, id);
-      if (
-        request === metadataRequest &&
-        modal === "metadata" &&
-        selectedId === game.id
-      )
+      await enrich(game, id, current, () => {
+        notify("Game details updated.");
         closeModal();
+      });
     } catch (e) {
-      if (request === metadataRequest && modal === "metadata")
-        formError = String(e);
+      if (current()) formError = String(e);
     } finally {
-      if (request === metadataRequest) busy = "";
+      if (request === metadataRequest) {
+        metadataMatchIdentity = undefined;
+        busy = "";
+      }
     }
   }
   function closeModal() {
     if (modal === "grouping") smartCollectionDraft = undefined;
+    if (modal === "uninstall") uninstallRequest = null;
+    if (modal === "screenshot") {
+      const gameId = selectedId;
+      const opener = screenshotOpener;
+      screenshotOpener = undefined;
+      void tick().then(() => {
+        if (!gameId || selectedId !== gameId || modal) return;
+        const active = document.activeElement;
+        if (active !== document.body && !screenshotGrid?.contains(active))
+          return;
+        // Gallery updates can move the opening image to a different button.
+        const openerIndex = opener && (screenshotList[opener.index] === opener.image
+          ? opener.index
+          : screenshotList.indexOf(opener.image));
+        const index = openerIndex !== undefined && openerIndex >= 0 ? openerIndex : screenshotIndex;
+        const thumbnail = screenshotGrid?.children.item(index);
+        if (thumbnail instanceof HTMLButtonElement) {
+          if (thumbnail !== active) thumbnail.focus();
+        } else detailsTitle?.focus();
+      });
+    }
     if (modal === "metadata") {
       metadataRequest++;
+      metadataMatchIdentity = undefined;
+      providerMatchErrors = {};
       if (busy === "search-metadata" || busy === "metadata") busy = "";
     }
     modal = null;
@@ -1843,11 +2203,39 @@
     if (api.desktop && ready && !demoMode)
       enrichmentQueue.scheduleReconcile(games, providers.revision, selectedId);
   }
+  let screenshotList = $derived(selected?.screenshots ?? []);
+  $effect.pre(() => {
+    if (modal !== "screenshot") return;
+    if (!screenshotList.length) {
+      closeModal();
+      return;
+    }
+    // Move focus before Svelte removes the navigation buttons.
+    if (screenshotList.length === 1 && document.activeElement?.matches(".screenshot-nav")) {
+      dialogCloseButton?.focus({ preventScroll: true });
+    }
+    if (screenshotList[screenshotIndex] === viewedScreenshot) return;
+    const currentIndex = screenshotList.indexOf(viewedScreenshot);
+    selectScreenshot(
+      currentIndex >= 0 ? currentIndex : Math.min(screenshotIndex, screenshotList.length - 1),
+    );
+  });
+  function selectScreenshot(index: number) {
+    const image = screenshotList[index];
+    if (viewedScreenshot !== image) screenshotLoadFailed = false;
+    screenshotIndex = index;
+    viewedScreenshot = image;
+  }
+  function openScreenshot(index: number) {
+    screenshotLoadFailed = false;
+    selectScreenshot(index);
+    screenshotOpener = { index, image: viewedScreenshot };
+    openModal("screenshot");
+  }
   function stepScreenshot(delta: number) {
-    const list = selected?.screenshots ?? [];
-    if (list.length < 2) return;
-    screenshotIndex = (screenshotIndex + delta + list.length) % list.length;
-    screenshot = list[screenshotIndex];
+    const count = screenshotList.length;
+    if (count < 2) return;
+    selectScreenshot((screenshotIndex + delta + count) % count);
   }
   function focusLibrarySearch() {
     if (modal) return;
@@ -1865,7 +2253,7 @@
     });
   }
   function keyboard(e: KeyboardEvent) {
-    if (e.defaultPrevented || libraryMutation) return;
+    if (e.defaultPrevented || libraryMutation || launching) return;
     if (modal === "screenshot") {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
@@ -1891,8 +2279,7 @@
       !e.shiftKey
     ) {
       e.preventDefault();
-      openGame(onlySearchResult);
-      void tick().then(() => detailsTitle?.focus({ preventScroll: true }));
+      openGame(onlySearchResult, true);
       return;
     }
     const editing =
@@ -1957,17 +2344,113 @@
       closeDetails();
   }
 
+  const browseRequests = new Map<string, symbol>();
   async function browseGameFiles(game: Game) {
-    const copy = preferredCopy(game);
-    if (!copy) return;
+    const copyId = preferredCopy(game)?.id;
+    const original = gameIndex.get(game.id);
+    const copy = original?.copies.find((candidate) => candidate.id === copyId);
+    if (!original || !copy || demoMode) return;
+    const key = versionKey(game.id, copy.id);
+    const request = Symbol();
+    browseRequests.set(key, request);
+    const epoch = libraryEpoch;
+    const identity = gameContextIdentity(original, copy);
+    const current = () => {
+      if (epoch !== libraryEpoch || demoMode) return false;
+      const latest = gameIndex.get(game.id);
+      const latestCopy = latest?.copies.find((candidate) => candidate.id === copy.id);
+      return !!latest && !!latestCopy &&
+        gameContextIdentity(latest, latestCopy) === identity;
+    };
     try {
       await persistence;
-      if (saveStatus === "error")
-        throw new Error("Save your library before browsing game files.");
+      if (!current()) return;
+      if (failedWrites.has("library"))
+        throw new Error("Retry saving your library before browsing game files.");
       await api.browseGameFiles(game.id, copy.id);
     } catch (error) {
-      notify(String(error), true);
+      if (browseRequests.get(key) === request && current())
+        notify(String(error), true);
+    } finally {
+      if (browseRequests.get(key) === request) browseRequests.delete(key);
     }
+  }
+
+  let savedLibraryFolders: NonNullable<Settings["libraryFolders"]> = {};
+  let folderScanRequest = $state<{ epoch: number; folders: string }>();
+  function recordSavedFolders(folders: Settings["libraryFolders"], epoch: number) {
+    if (epoch !== libraryEpoch) return;
+    const next = folders ?? {};
+    const configuration = JSON.stringify(next);
+    if (configuration === JSON.stringify(savedLibraryFolders)) return;
+    // A full-library retry can commit a folder that an earlier settings write missed.
+    const added = Object.entries(next).some(([source, paths]) => {
+      const previous = new Set(
+        (savedLibraryFolders[source as AccountSource] ?? []).map(folderIdentity),
+      );
+      return paths.some((path) => !previous.has(folderIdentity(path)));
+    });
+    savedLibraryFolders = next;
+    if (added || folderScanRequest?.epoch === epoch)
+      folderScanRequest = { epoch, folders: configuration };
+  }
+  $effect(() => {
+    const request = folderScanRequest;
+    if (!request) return;
+    if (request.epoch !== libraryEpoch) {
+      folderScanRequest = undefined;
+      return;
+    }
+    if (
+      !ready ||
+      demoMode ||
+      busy ||
+      request.folders !== JSON.stringify(settings.libraryFolders ?? {})
+    )
+      return;
+    untrack(() => void scan());
+  });
+
+  function currentDiscoveries(before: Game[], incoming: Game[]) {
+    const discoveries = allowedGames(incoming, banishedGames);
+    if (!discoveries.length || before === games) return discoveries;
+    const copyOwners = (library: Game[]) => {
+      const owners = new Map<string, Game>();
+      for (const game of library)
+        for (const copy of game.copies) owners.set(copy.id, game);
+      return owners;
+    };
+    const previousOwners = copyOwners(before);
+    const currentOwners = copyOwners(games);
+    return discoveries.filter((game) =>
+      game.copies.every(({ id }) => {
+        const previous = previousOwners.get(id);
+        const current = currentOwners.get(id);
+        if (previous === current) return true;
+        const currentCopy = current?.copies.find((copy) => copy.id === id);
+        if (!previous) {
+          // Accept a late ownership import, but keep installation evidence
+          // recorded by a newer operation while the scan was in flight.
+          return (
+            !currentCopy ||
+            (!currentCopy.installed &&
+              currentCopy.available == null &&
+              !currentCopy.installPath &&
+              currentCopy.installSizeBytes === undefined)
+          );
+        }
+        if (!current || previous.addedAt !== current.addedAt) return false;
+        // Another installation check can update this copy mid-scan.
+        const previousCopy = previous.copies.find((copy) => copy.id === id);
+        return (
+          previousCopy?.launchUrl === currentCopy?.launchUrl &&
+          previousCopy?.installSizeBytes === currentCopy?.installSizeBytes &&
+          gameContextIdentity(previous, previousCopy) ===
+            gameContextIdentity(current, currentCopy) &&
+          identity(previous, "steam") === identity(current, "steam")
+        );
+      }),
+    );
   }
 
   async function scan() {
@@ -1978,38 +2461,51 @@
       return;
     }
     busy = "scan";
+    const folders = JSON.stringify(settings.libraryFolders ?? {});
+    let request: typeof folderScanRequest;
+    let finishInstallationScan: (() => void) | undefined;
+    const current = () =>
+      epoch === libraryEpoch &&
+      !demoMode &&
+      folders === JSON.stringify(settings.libraryFolders ?? {});
     try {
-      const folders = JSON.stringify(settings.libraryFolders ?? {});
+      if (folders !== JSON.stringify(savedLibraryFolders)) {
+        await persistence;
+        if (!current()) return;
+        if (folders !== JSON.stringify(savedLibraryFolders)) {
+          throw new Error(
+            "Save your source folders before scanning. Use Retry save in Settings.",
+          );
+        }
+      }
+      request = folderScanRequest;
       const before = games;
+      const overlappingCheck = activeInstallationCheck;
+      const overlappingDiscoveryCheck = activeDiscoveryCheck;
+      if (overlappingCheck || overlappingDiscoveryCheck) {
+        const laterScan = new Promise<void>((resolve) => {
+          finishInstallationScan = resolve;
+        });
+        if (overlappingCheck) overlappingCheck.laterScan = laterScan;
+        if (overlappingDiscoveryCheck) overlappingDiscoveryCheck.laterScan = laterScan;
+      }
       const report = await api.scanInstalled(settings.libraryFolders ?? {});
-      if (
-        epoch !== libraryEpoch ||
-        demoMode ||
-        folders !== JSON.stringify(settings.libraryFolders ?? {})
-      )
-        return;
-      let discoveries = allowedGames(report.games, banishedGames);
-      if (before !== games) {
-        const copyOwners = (library: Game[]) => {
-          const owners = new Map<string, Game>();
-          for (const game of library)
-            for (const copy of game.copies) owners.set(copy.id, game);
-          return owners;
-        };
-        const previousOwners = copyOwners(before);
-        const currentOwners = copyOwners(games);
-        discoveries = discoveries.filter((game) =>
-          game.copies.every(({ id }) => {
-            const previous = previousOwners.get(id);
-            const current = currentOwners.get(id);
-            return (
-              !previous ||
-              previous === current ||
-              (current &&
-                identity(previous, "steam") === identity(current, "steam"))
-            );
-          }),
-        );
+      if (!current()) return;
+      const discoveries = currentDiscoveries(before, report.games);
+      // A later scan can confirm an installation without changing its saved
+      // fields. Keep that evidence for any checks that are still running.
+      const confirmed = overlappingCheck === activeInstallationCheck
+        ? overlappingCheck?.confirmedCopies : undefined;
+      const discovered = overlappingDiscoveryCheck === activeDiscoveryCheck
+        ? overlappingDiscoveryCheck?.confirmedCopies : undefined;
+      if (confirmed || discovered) {
+        for (const game of discoveries)
+          for (const copy of game.copies) {
+            // An explicit incomplete record also supersedes an older discovery.
+            discovered?.add(copy.id);
+            if (copy.installed && copy.available !== false)
+              confirmed?.add(copy.id);
+          }
       }
       const merged = mergeDiscovered(games, discoveries);
       const added = merged.length - games.length;
@@ -2029,17 +2525,32 @@
       void refreshUninstalls(true);
       void refreshSteamHistory();
     } catch (e) {
-      if (epoch !== libraryEpoch || demoMode) return;
+      if (!current()) return;
       const text = e instanceof Error ? e.message : String(e);
       scanSummary = { text: `Scan failed. ${text}`, error: true };
       if (page !== "sources") notify(scanSummary.text, true);
     } finally {
+      if (epoch === libraryEpoch && !demoMode && !current()) {
+        // Keep the interrupted scan queued. If the folder write is still
+        // pending, recordSavedFolders will move the request to its saved list.
+        folderScanRequest = {
+          epoch,
+          folders: JSON.stringify(savedLibraryFolders),
+        };
+      } else if (
+        request?.folders === folders &&
+        request === folderScanRequest &&
+        current()
+      )
+        folderScanRequest = undefined;
       busy = "";
+      finishInstallationScan?.();
     }
   }
   async function changeFolders(source: AccountSource, paths: string[]) {
     if (!ready || demoMode)
       throw new Error("Open your own library before changing source folders.");
+    const epoch = libraryEpoch;
     const previous = settings.libraryFolders?.[source] ?? [];
     settings = {
       ...settings,
@@ -2047,57 +2558,62 @@
     };
     persistSettings();
     await persistence;
-    if (saveStatus === "error")
-      throw new Error("The folder list could not be saved. Try again.");
-    if (paths.length > previous.length) await scan();
-    else
+    if (epoch !== libraryEpoch) return;
+    if (failedWrites.has("settings"))
+      throw new Error("The folder list could not be saved. Use Retry save in Settings.");
+    if (paths.length < previous.length)
       notify("Folder removed from your list. Your games and files were kept.");
   }
-  function openGame(g: Game) {
+  function openGame(g: Game, fromSearch = false) {
     if (page === "library") libraryScroll = savedLibraryScroll;
     detailsOrigin = page === "home" ? "home" : "library";
-    window.history.pushState({ slopGame: g.id }, "");
+    detailsFromSearch = fromSearch;
+    window.history.pushState({ slopGame: g.id, slopSearch: fromSearch }, "");
     selectedId = g.id;
+    if (fromSearch) focusSearchNavigation(g.id);
   }
-  async function enrich(g: Game, id: number, showErrors = true) {
+  async function enrich(
+    g: Game,
+    id: number,
+    isCurrent = () => true,
+    onApplied?: () => void,
+  ) {
     const initialIdentity = identity(g, "pcgw");
     const epoch = libraryEpoch;
-    try {
-      const m = await api.steamMetadata(id);
+    const currentGame = () => {
+      if (!isCurrent() || epoch !== libraryEpoch || demoMode) return;
       const latest = gameIndex.get(g.id);
-      if (
-        epoch !== libraryEpoch ||
-        demoMode ||
-        !latest ||
-        identity(latest, "pcgw") !== initialIdentity
-      )
-        return;
-      const patch: Partial<Game> = {
-        metadataId: id,
-        cover:
-          latest.copies.some((c) => c.source === "steam") || !latest.cover
-            ? m.cover
-            : latest.cover,
-        hero:
-          latest.copies.some((c) => c.source === "steam") || !latest.hero
-            ? m.hero
-            : latest.hero,
-        description: m.description,
-        developer: m.developer,
-        publisher: m.publisher,
-        genres: m.genres,
-        year: m.year,
-        releasedAt:
-          latest.metadataId === id
-            ? (m.releasedAt ?? latest.releasedAt)
-            : m.releasedAt,
-        screenshots: m.screenshots,
-      };
-      if (!latest.metadataLocked) updateGame(g.id, patch);
-      if (showErrors) notify("Game details updated.");
+      if (latest && !latest.metadataLocked && identity(latest, "pcgw") === initialIdentity)
+        return latest;
+    };
+    if (g.metadataLocked) return;
+    let m: Awaited<ReturnType<typeof api.steamMetadata>>;
+    try {
+      m = await api.steamMetadata(id);
     } catch (e) {
-      if (showErrors) throw e;
+      if (currentGame()) throw e;
+      return;
     }
+    const latest = currentGame();
+    if (!latest) return;
+    const steamCopy = latest.copies.some((c) => c.source === "steam");
+    const patch: Partial<Game> = {
+      metadataId: id,
+      cover: steamCopy || !latest.cover ? m.cover : latest.cover,
+      hero: steamCopy || !latest.hero ? m.hero : latest.hero,
+      description: m.description,
+      developer: m.developer,
+      publisher: m.publisher,
+      genres: m.genres,
+      year: m.year,
+      releasedAt:
+        latest.metadataId === id
+          ? (m.releasedAt ?? latest.releasedAt)
+          : m.releasedAt,
+      screenshots: m.screenshots,
+    };
+    updateGame(g.id, patch);
+    onApplied?.();
   }
   let historyRefreshing = $state(false),
     historyNext = 0;
@@ -2170,19 +2686,41 @@
       await openResource(action.storeUrl);
       return;
     }
-    busy = `launch:${g.id}`;
+    const copyId = preferredCopy(g)?.id;
+    const original = gameIndex.get(g.id);
+    const copy = original?.copies.find((candidate) => candidate.id === copyId);
+    if (!original || !copy) return;
     const epoch = libraryEpoch;
+    const launchIdentity = (game: Game, copy: Copy) =>
+      JSON.stringify([
+        game.addedAt,
+        gameContextIdentity(game, copy),
+        copy.launchUrl,
+        copy.emulation?.profileId,
+        copy.emulation?.gamePath,
+      ]);
+    const identity = launchIdentity(original, copy);
+    const currentGame = () => {
+      if (epoch !== libraryEpoch || demoMode) return;
+      const game = gameIndex.get(g.id);
+      const latestCopy = game?.copies.find((candidate) => candidate.id === copy.id);
+      if (game && latestCopy && launchIdentity(game, latestCopy) === identity)
+        return game;
+    };
+    busy = `launch:${g.id}`;
     try {
       await persistence;
-      if (saveStatus === "error")
+      if (!currentGame()) return;
+      if (failedWrites.has("library"))
         throw new Error(
-          "Save your library successfully before launching a game.",
+          "Retry saving your library before launching a game.",
         );
-      const copy = preferredCopy(g);
-      if (!copy) throw new Error("No launch copy is configured.");
+      if (copy.source === "emulated" && failedWrites.has("settings"))
+        throw new Error("Retry saving your emulator settings before launching this game.");
       const result = await api.launchGame(g.id, copy.id);
-      if (epoch !== libraryEpoch || demoMode) return;
-      installWatch.start(g, copy);
+      const current = currentGame();
+      if (!current) return;
+      installWatch.start(current, copy);
       if (result.launcherActivity)
         games = games.map((game) =>
           game.id === g.id
@@ -2191,16 +2729,29 @@
         );
       notify(result.historyWarning ?? result.message, !!result.historyWarning);
     } catch (e) {
-      notify(String(e), true);
+      if (currentGame()) notify(String(e), true);
     } finally {
       busy = "";
     }
   }
-  async function browse() {
+  let executablePickerRequest = 0;
+  function invalidateExecutablePicker() {
+    executablePickerRequest++;
+  }
+  async function browse(event: MouseEvent) {
+    if (busy === "add") return;
+    const form = (event.currentTarget as HTMLButtonElement).form;
     const epoch = libraryEpoch;
+    const request = ++executablePickerRequest;
+    const current = () =>
+      form?.isConnected &&
+      request === executablePickerRequest &&
+      epoch === libraryEpoch &&
+      modal === "add" &&
+      addMode === "pc";
     try {
       const path = await api.chooseExecutable();
-      if (epoch !== libraryEpoch || modal !== "add" || addMode !== "pc") return;
+      if (!current()) return;
       if (path) {
         addPath = path;
         if (!addTitle)
@@ -2212,40 +2763,55 @@
       } else if (!api.desktop)
         formError = "Choose an executable from the desktop app.";
     } catch (e) {
-      formError = String(e);
+      if (current()) formError = String(e);
     }
   }
+  const banishedAddError = "This game is banished. Restore it from Settings first.";
   async function addGame(e: SubmitEvent) {
     e.preventDefault();
     if (busy || !ready) return;
+    invalidateExecutablePicker();
+    const form = e.currentTarget as HTMLFormElement;
+    const currentForm = () =>
+      form.isConnected && modal === "add" && addMode === "pc";
+    const title = addTitle;
+    const path = addPath;
+    const steamId = addSteamId;
+    const sameDraft = () =>
+      addTitle === title && addPath === path && addSteamId === steamId;
     const epoch = libraryEpoch;
     busy = "add";
     formError = "";
     try {
       if (demoMode)
         throw new Error("Switch to your own library before adding a game.");
-      const id = addSteamId.trim() ? Number(addSteamId) : undefined;
-      if (id !== undefined && (!Number.isInteger(id) || id <= 0))
-        throw new Error("Enter a numeric Steam app ID, or leave it blank.");
-      const game = await api.manualGame(addTitle, addPath, id);
+      const id = steamId.trim() ? Number(steamId) : undefined;
+      if (id !== undefined && !validSteamAppId(id)) {
+        formError = steamAppIdError;
+        return;
+      }
+      const game = await api.manualGame(title, path, id);
       if (epoch !== libraryEpoch || demoMode) return;
       if (!allowedGames([game], banishedGames).length) {
-        notify("This game is banished. Restore it from Settings first.", true);
+        if (currentForm() && sameDraft()) formError = banishedAddError;
         return;
       }
       games = [...games, game];
       persist();
-      if (modal === "add") {
-        closeModal();
-        selectedId = game.id;
+      if ((currentForm() || modal !== "add") && sameDraft()) {
+        addTitle = "";
+        addPath = "";
+        addSteamId = "";
+        if (currentForm()) {
+          closeModal();
+          selectedId = game.id;
+        }
       }
-      if (id) await enrich(game, id, false);
       notify(`${game.title} added to your library.`);
-      addTitle = "";
-      addPath = "";
-      addSteamId = "";
+      if (id) void enrich(game, id).catch(() => {});
     } catch (e) {
-      formError = String(e);
+      if (epoch === libraryEpoch && currentForm() && sameDraft())
+        formError = String(e);
     } finally {
       busy = "";
     }
@@ -2258,65 +2824,128 @@
     settings = { ...settings, emulators: profiles };
     persistSettings();
     await persistence;
-    if (saveStatus === "error")
+    if (failedWrites.has("settings"))
       throw new Error("Emulator profiles could not be saved. Try again.");
   }
-  async function addEmulatedGame(input: EmulatedGameInput) {
+  function requireSavedEmulationData() {
+    // Native emulation commands read games and emulator profiles from SQLite.
+    if (failedWrites.has("library") || failedWrites.has("settings"))
+      throw new Error("Retry saving your library before changing emulated games.");
+  }
+  async function addEmulatedGame(
+    input: EmulatedGameInput,
+    isCurrentDraft: () => boolean,
+  ) {
     const epoch = libraryEpoch;
     if (demoMode)
       throw new Error("Return to your library before adding emulated games.");
     await persistence;
-    if (saveStatus === "error")
-      throw new Error("Save your library before adding another game.");
+    requireSavedEmulationData();
     const game = await api.addEmulated(input);
     if (epoch !== libraryEpoch || demoMode) return;
-    if (!allowedGames([game], banishedGames).length) {
-      notify("This game is banished. Restore it from Settings first.", true);
-      return;
-    }
+    if (!allowedGames([game], banishedGames).length)
+      throw new Error(banishedAddError);
     games = [...games, game];
     persist();
-    if (modal === "add") {
+    if (modal === "add" && addMode === "emulated" && isCurrentDraft()) {
       closeModal();
       selectedId = game.id;
     }
     notify(`${game.title} added to your library.`);
   }
-  async function saveEmulatedGame(input: EmulatedGameInput) {
-    const epoch = libraryEpoch;
-    if (!selected) return;
+  const emulatedSaves = new Map<string, symbol>();
+  async function saveEmulatedGame(
+    input: EmulatedGameInput,
+    isCurrentDraft: () => boolean,
+  ) {
+    if (!selected || demoMode) return;
     const gameId = selected.id;
     const copy = preferredCopy(selected);
-    if (!copy?.emulation) return;
-    await persistence;
-    const updated = await api.updateEmulated(
-      gameId,
-      copy.id,
-      input.profileId,
-      input.gamePath,
-    );
-    const current = gameIndex.get(gameId);
-    if (epoch !== libraryEpoch || demoMode || !current) return;
-    updateGame(gameId, {
-      title: input.title,
-      copies: current.copies.map((c) => (c.id === copy.id ? updated : c)),
-    });
-    if (modal === "emulation" && selectedId === gameId) closeModal();
-    notify("Emulator launch settings saved.");
-  }
-  async function matchMetadata(e: SubmitEvent) {
-    e.preventDefault();
-    const id = Number(metadataId);
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      formError = "Enter a valid Steam app ID.";
-      return;
+    const original = gameIndex.get(gameId);
+    if (!copy?.emulation || !original) return;
+    const emulation = copy.emulation;
+    const epoch = libraryEpoch;
+    const identity = discoveryIdentity(original);
+    const key = versionKey(gameId, copy.id);
+    const request = Symbol();
+    emulatedSaves.set(key, request);
+    const currentGame = () => {
+      if (
+        epoch !== libraryEpoch ||
+        demoMode ||
+        emulatedSaves.get(key) !== request
+      )
+        return;
+      const game = gameIndex.get(gameId);
+      const currentEmulation = game?.copies.find(
+        (candidate) => candidate.id === copy.id,
+      )?.emulation;
+      if (
+        game &&
+        discoveryIdentity(game) === identity &&
+        currentEmulation?.profileId === emulation.profileId &&
+        currentEmulation.platform === emulation.platform &&
+        currentEmulation.gamePath === emulation.gamePath &&
+        currentEmulation.retroAchievementsGameId === emulation.retroAchievementsGameId
+      )
+        return game;
+    };
+    try {
+      await persistence;
+      if (!currentGame()) return;
+      requireSavedEmulationData();
+      const updated = await api.updateEmulated(
+        gameId,
+        copy.id,
+        input.profileId,
+        input.gamePath,
+      );
+      const current = currentGame();
+      if (!current) return;
+      updateGame(gameId, {
+        title: input.title,
+        copies: current.copies.map((c) => (c.id === copy.id ? updated : c)),
+      });
+      if (modal === "emulation" && selectedId === gameId && isCurrentDraft())
+        closeModal();
+      notify("Emulator launch settings saved.");
+    } catch (e) {
+      if (currentGame()) throw e;
+    } finally {
+      if (emulatedSaves.get(key) === request) emulatedSaves.delete(key);
     }
-    await applyMatch(id);
   }
-  function toggleDemo() {
-    if (!ready) return;
-    if (notesSaveTimer) persist();
-    flushEnrichment();
+  let switchingLibrary = $state(false);
+  async function toggleDemo() {
+    if (!ready || libraryMutation || switchingLibrary) return;
+    const epoch = libraryEpoch;
+    const saveError = demoMode
+      ? "Could not return to your library. Use Retry save in Settings, then try again."
+      : "Could not open Preview. Use Retry save in Settings, then try again.";
+    switchingLibrary = true;
+    try {
+      if (!demoMode) {
+        if (notesSaveTimer) persist();
+        flushEnrichment();
+      }
+      // Reloading either library can replace unsaved state, including the
+      // global theme edited in Preview.
+      let pending: typeof persistence;
+      do {
+        if (!ready || epoch !== libraryEpoch) return;
+        if (notesSaveTimer) persist();
+        pending = persistence;
+        await pending;
+      } while (pending !== persistence || notesSaveTimer);
+      if (!ready || epoch !== libraryEpoch) return;
+      if (failedWrites.size) {
+        notify(saveError, true);
+        return;
+      }
+      if (toast === saveError) toast = "";
+    } finally {
+      switchingLibrary = false;
+    }
     manualMetadata.clear();
     libraryEpoch++;
     scanSummary = undefined;
@@ -2349,6 +2978,8 @@
     loadError = "";
     try {
       await persistence;
+      if (epoch !== libraryEpoch) return;
+      const coverCatalog = api.desktop ? api.readPreparedCoverCatalog() : undefined;
       const [library, blocked] = await Promise.all([
         api.loadLibrary(),
         api.listBanished(),
@@ -2360,6 +2991,7 @@
         ...library.settings,
         theme: resolveTheme(library.settings.theme).id,
       };
+      savedLibraryFolders = library.settings.libraryFolders ?? {};
       installedOnly = settings.startInstalled;
       sort = sortOptions.some(([id]) => id === settings.librarySort)
         ? settings.librarySort!
@@ -2372,8 +3004,9 @@
         demoMode = true;
         games = demoGames();
       }
-      if (api.desktop && games.length) {
+      if (coverCatalog) {
         await tick();
+        if (epoch !== libraryEpoch) return;
         const firstCovers = homeShelves
           .slice(0, 3)
           .flatMap((s) =>
@@ -2385,7 +3018,12 @@
               ) + 2,
             ),
           );
-        await api.prepareLibraryStart(presentedGames, firstCovers);
+        await api.prepareLibraryStart(
+          presentedGames,
+          firstCovers,
+          coverCatalog,
+          () => epoch === libraryEpoch,
+        );
         if (epoch !== libraryEpoch) return;
       }
       ready = true;
@@ -2400,6 +3038,7 @@
           })
           .catch((e) => notify(`Connections could not load: ${e}`, true));
         if (!games.length) void scan();
+        else void refreshInstalls();
       }
     } catch (e) {
       if (epoch !== libraryEpoch) return;
@@ -2435,6 +3074,7 @@
     void loadLibrary();
     return () => {
       disposed = true;
+      libraryEpoch++;
       stopArtwork?.();
       api.setLibraryArtwork([]);
       clearTimeout(toastTimer);
@@ -2465,9 +3105,10 @@
     void refreshSteamHistory();
   }}
 />
+{#if launching}<LaunchSplash oncomplete={() => (launching = false)} />{/if}
 <div
   class="app-shell"
-  inert={libraryMutation}
+  inert={libraryMutation || launching}
   style:--sidebar-width={sidebarWidth === null
     ? undefined
     : `${sidebarWidth}px`}
@@ -2591,7 +3232,10 @@
       </nav>
     </div>
     <div class="sidebar-bottom">
-      {#if demoMode}<button class="sample-indicator" onclick={toggleDemo}
+      {#if demoMode}<button
+          class="sample-indicator"
+          disabled={switchingLibrary || !ready}
+          onclick={toggleDemo}
           ><FlaskConical size={15} /><span>Sample library</span><ArrowUpRight
             size={14}
           /></button
@@ -2780,8 +3424,7 @@
               ? "Could not save changes"
               : "Changes save automatically"}{#if saveStatus === "error"}<button
                 class="text-button"
-                onclick={() =>
-                  demoMode ? setTheme(settings.theme) : persist()}
+                onclick={retryPendingSave}
                 >Retry save</button
               >{/if}</span
           >
@@ -2988,9 +3631,8 @@
                 </div>
                 <button
                   class="secondary-button"
-                  onclick={() => {
-                    toggleDemo();
-                  }}>{demoMode ? "My library" : "Preview"}</button
+                  disabled={switchingLibrary || !ready}
+                  onclick={toggleDemo}>{demoMode ? "My library" : "Preview"}</button
                 >
               </div>
             </section>
@@ -3204,6 +3846,7 @@
                 />
               {/key}
               <GameCollections
+                bind:this={gameCollections}
                 gameId={selected.id}
                 collections={resolvedCollections}
                 disabled={demoMode}
@@ -3216,19 +3859,17 @@
                   <h2>
                     Screenshots <span>{selected.screenshots.length}</span>
                   </h2>
-                  <div class="screenshot-grid">
+                  <div class="screenshot-grid" bind:this={screenshotGrid}>
                     {#each selected.screenshots as image, i}<button
                         aria-label={`Open screenshot ${i + 1}`}
-                        onclick={() => {
-                          screenshotIndex = i;
-                          screenshot = image;
-                          openModal("screenshot");
-                        }}
-                        ><img
-                          src={image}
-                          alt={`${selected.title} screenshot ${i + 1}`}
-                          loading="lazy"
-                        /></button
+                        aria-describedby={`screenshot-thumbnail-error-${i}`}
+                        onclick={() => openScreenshot(i)}
+                        >{#key image}
+                          <ScreenshotThumbnail
+                            src={image}
+                            errorId={`screenshot-thumbnail-error-${i}`}
+                          />
+                        {/key}</button
                       >{/each}
                   </div>
                 </section>{/if}
@@ -3264,7 +3905,9 @@
                   value={selected.notes}
                   oninput={(e) =>
                     updateNotes(selected!.id, e.currentTarget.value)}
-                  onchange={persist}></textarea><span class="field-hint"
+                  onchange={() => {
+                    if (notesSaveTimer) persist();
+                  }}></textarea><span class="field-hint"
                   >{demoMode
                     ? "Preview changes are temporary"
                     : saveStatus === "error"
@@ -3273,7 +3916,7 @@
                 >
                 {#if !demoMode && saveStatus === "error"}<button
                     class="text-button"
-                    onclick={persist}>Retry saving</button
+                    onclick={retryPendingSave}>Retry saving</button
                   >{/if}
               </section>
             </div>
@@ -3323,85 +3966,7 @@
               <div class="local-note">
                 <Monitor size={14} />Your library stays on your PC.
               </div>
-              {#if artworkCredits.length || currentResult(selected, "igdb", providers.revision)?.data || currentResult(selected, "steamgriddb", providers.revision)?.data || currentResult(selected, "screenscraper", providers.revision)?.data}
-                <details class="metadata-credits">
-                  <summary>Metadata & artwork credits</summary>
-                  {#each artworkCredits as credit}
-                    <a
-                      href={credit.page}
-                      onclick={(e) => {
-                        e.preventDefault();
-                        void openResource(credit.page!);
-                      }}
-                      >{credit.slot === "cover"
-                        ? "Selected box art"
-                        : "Selected background"}{credit.author
-                        ? ` by ${credit.author}`
-                        : ""}
-                      <ArrowUpRight size={12} /></a
-                    >
-                  {/each}
-                  {#if currentResult(selected, "screenscraper", providers.revision)?.data?.url}<a
-                      href={currentResult(
-                        selected,
-                        "screenscraper",
-                        providers.revision,
-                      )!.data!.url}
-                      onclick={(e) => {
-                        e.preventDefault();
-                        void openResource(
-                          currentResult(
-                            selected!,
-                            "screenscraper",
-                            providers.revision,
-                          )!.data!.url!,
-                        );
-                      }}
-                      >Console information & artwork from ScreenScraper <ArrowUpRight
-                        size={12}
-                      /></a
-                    >{/if}
-                  {#if currentResult(selected, "igdb", providers.revision)?.data?.url}<a
-                      href={currentResult(selected, "igdb", providers.revision)!
-                        .data!.url}
-                      onclick={(e) => {
-                        e.preventDefault();
-                        void openResource(
-                          currentResult(selected!, "igdb", providers.revision)!
-                            .data!.url!,
-                        );
-                      }}
-                      >Game information from IGDB <ArrowUpRight size={12} /></a
-                    >{/if}
-                  {#if currentResult(selected, "steamgriddb", providers.revision)?.data?.url}<a
-                      href={currentResult(
-                        selected,
-                        "steamgriddb",
-                        providers.revision,
-                      )!.data!.artworkPage ??
-                        currentResult(
-                          selected,
-                          "steamgriddb",
-                          providers.revision,
-                        )!.data!.url}
-                      onclick={(e) => {
-                        e.preventDefault();
-                        const data = currentResult(
-                          selected!,
-                          "steamgriddb",
-                          providers.revision,
-                        )!.data!;
-                        void openResource(data.artworkPage ?? data.url!);
-                      }}
-                      >SteamGridDB match · {currentResult(
-                        selected,
-                        "steamgriddb",
-                        providers.revision,
-                      )!.data!.author ?? "SteamGridDB contributors"}
-                      <ArrowUpRight size={12} /></a
-                    >{/if}
-                </details>
-              {/if}
+              <MetadataCredits game={selected} revision={providers.revision} />
             </aside>
           </div>
         </div>
@@ -3842,7 +4407,10 @@
                   onclick={showSettings}>Show hidden games in Settings</button
                 >{/if}
             </div>
-            {#if !games.length}<button class="text-button" onclick={toggleDemo}
+            {#if !games.length}<button
+                class="text-button"
+                disabled={switchingLibrary || !ready}
+                onclick={toggleDemo}
                 >Explore a sample library<ArrowUpRight size={13} /></button
               >{/if}
           </div>{:else}{#key filter}<VirtualGrid
@@ -3881,15 +4449,22 @@
               }}
             />{/key}{/if}
         <footer class="library-footer">
-          <span
-            >{demoMode
-              ? "Sample games · artwork from Steam"
-              : saveStatus === "error"
-                ? "Changes could not be saved"
-                : busy === "scan"
-                  ? "Reading local game records…"
-                  : "Changes save automatically on this PC"}</span
-          ><span
+          <span class="library-save-state">
+            <span
+              >{demoMode
+                ? "Sample games · artwork from Steam"
+                : saveStatus === "error"
+                  ? "Changes could not be saved"
+                  : busy === "scan"
+                    ? "Reading local game records…"
+                    : "Changes save automatically on this PC"}</span
+            >
+            {#if !demoMode && saveStatus === "error"}
+              <button class="text-button" onclick={retryPendingSave}
+                >Retry saving</button
+              >
+            {/if}
+          </span><span
             >{filtered.length}
             {filtered.length === 1 ? "game" : "games"}<span class="footer-dot"
               >·</span
@@ -4000,15 +4575,15 @@
                             ? smartCollectionDraft
                               ? "Edit Smart Collection"
                               : "New Smart Collection"
-                            : selected?.screenshots.length &&
-                                selected.screenshots.length > 1
-                              ? `Screenshot ${screenshotIndex + 1} of ${selected.screenshots.length}`
+                            : screenshotList.length > 1
+                              ? `Screenshot ${screenshotIndex + 1} of ${screenshotList.length}`
                               : "Screenshot"}
         {/if}
       </h2>
       <button
         class="icon-button"
         aria-label="Close dialog"
+        bind:this={dialogCloseButton}
         disabled={libraryMutation}
         onclick={closeModal}><X size={19} /></button
       >
@@ -4037,6 +4612,7 @@
         busy={libraryMutation}
         onrestore={(ids) => mutateBlacklist(true, ids)}
       />
+      {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
     {:else if modal === "banish"}<div class="banish-confirm">
         <p>
           Banish {banishTargets.length}
@@ -4052,10 +4628,12 @@
               {gameIndex.get(id)?.title}
             </div>{/each}
         </div>
+        {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
         <div class="dialog-actions">
-          <button class="secondary-button" onclick={closeModal}>Cancel</button
+          <button class="secondary-button" disabled={libraryMutation} onclick={closeModal}>Cancel</button
           ><button
             class="primary-button danger-button"
+            disabled={libraryMutation}
             onclick={() => void mutateBlacklist(false, banishTargets)}
             >Banish games</button
           >
@@ -4085,6 +4663,7 @@
       <CollectionEditor
         initial={collectionDraft}
         games={presentedGames}
+        {gameIndex}
         now={clockTime}
         existing={collections.some((c) => c.id === collectionDraft.id)}
         onsave={commitCollection}
@@ -4124,9 +4703,10 @@
             <div class="input-with-button">
               <input
                 bind:value={addPath}
+                oninput={invalidateExecutablePicker}
                 required
                 placeholder="C:\Games\My Game\game.exe"
-              /><button type="button" class="secondary-button" onclick={browse}
+              /><button type="button" class="secondary-button" disabled={busy === "add"} onclick={browse}
                 ><FolderOpen size={16} />Browse</button
               >
             </div></label
@@ -4135,14 +4715,22 @@
               bind:value={addSteamId}
               inputmode="numeric"
               placeholder="e.g. 1245620"
+              aria-invalid={steamAppIdInvalid}
+              aria-describedby="add-steam-app-id-help"
             /></label
           >
-          <p class="field-hint">
-            Use the number in its Steam store URL to fetch artwork and details.
-            This doesn’t add Steam ownership.
-          </p>
-          {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
+          {#if steamAppIdInvalid}
+            <p id="add-steam-app-id-help" class="form-error" role="alert">{formError}</p>
+          {:else}
+            <p id="add-steam-app-id-help" class="field-hint">
+              Use the number in its Steam store URL to fetch artwork and details.
+              This doesn’t add Steam ownership.
+            </p>
+          {/if}
           <div class="dialog-footer">
+            {#if formError && !steamAppIdInvalid}
+              <p class="form-error" role="alert">{formError}</p>
+            {/if}
             <button type="button" class="secondary-button" onclick={closeModal}
               >Cancel</button
             ><button class="primary-button" disabled={!!busy || !api.desktop}
@@ -4155,175 +4743,138 @@
         </form>
       {/if}
     {:else if modal === "emulation" && selected && preferredCopy(selected)?.emulation}
-      {@const emu = preferredCopy(selected)!.emulation!}
-      <EmulatedGameForm
-        profiles={settings.emulators ?? []}
-        initial={{
-          title: selected.title,
-          profileId: emu.profileId,
-          gamePath: emu.gamePath,
-        }}
-        onsubmit={saveEmulatedGame}
-        oncancel={closeModal}
-        onsetup={() => showSettings()}
-      />
+      {@const copy = preferredCopy(selected)!}
+      {@const emu = copy.emulation!}
+      {#key versionKey(selected.id, copy.id)}
+        <EmulatedGameForm
+          profiles={settings.emulators ?? []}
+          initial={{
+            title: selected.title,
+            profileId: emu.profileId,
+            gamePath: emu.gamePath,
+          }}
+          onsubmit={saveEmulatedGame}
+          oncancel={closeModal}
+          onsetup={() => showSettings()}
+        />
+      {/key}
     {:else if modal === "metadata"}<form
         onsubmit={(event) => {
           event.preventDefault();
           searchMetadata();
         }}
       >
-        <p class="dialog-description">
-          Choose the correct game to load its artwork, description, and
-          screenshots. Your store copy stays the same.
-        </p>
-        <label
-          >Find a game
-          <div class="input-with-button">
-            <input
-              aria-label="Find a game"
-              bind:value={metadataQuery}
-              oninput={() => (metadataSearchResult = undefined)}
-              onkeydown={(event) => {
-                if (event.key !== "Enter" || event.isComposing) return;
-                event.preventDefault();
-                void searchMetadata();
-              }}
-              placeholder="Search by game title"
-            /><button
+        {#if selected?.metadataLocked}
+          <p class="dialog-description">
+            Steam matching is unavailable while this game's metadata is locked.
+          </p>
+        {:else}
+          <p class="dialog-description">
+            Choose the correct game to load its artwork, description, and
+            screenshots. Your store copy stays the same.
+          </p>
+          <label
+            >Find a game
+            <div class="input-with-button">
+              <input
+                aria-label="Find a game"
+                value={metadataQuery}
+                oninput={(event) => changeMetadataQuery(event.currentTarget.value)}
+                onkeydown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return;
+                  event.preventDefault();
+                  void searchMetadata();
+                }}
+                placeholder="Search by game title"
+              /><button
+                type="button"
+                class="secondary-button"
+                onclick={searchMetadata}
+                disabled={!!busy ||
+                  demoMode ||
+                  !api.desktop ||
+                  !metadataQuery.trim() ||
+                  !selected}
+                >{#if busy === "search-metadata"}<LoaderCircle
+                    size={15}
+                    class="spin"
+                  />{:else}<Search size={15} />{/if}Search</button
+              >
+            </div></label
+          >
+          {#if metadataSearchOutcome && "error" in metadataSearchOutcome}
+            <p class="form-error" role="alert">{metadataSearchOutcome.error}</p>
+          {:else if metadataSearchOutcome?.matches.length}<div class="metadata-results">
+              {#each metadataSearchOutcome.matches as match}<button
+                  type="button"
+                  disabled={!!busy}
+                  onclick={() => applyMatch(match.appId)}
+                  ><span>{match.title}</span><ArrowUpRight size={14} /></button
+                >{/each}
+            </div>{:else if metadataSearchOutcome}<p class="field-hint" role="status">
+              No matching games found. Try a shorter title or a different
+              spelling.
+            </p>{/if}
+          <details class="advanced-metadata">
+            <summary>Link by Steam app ID</summary>
+            <label
+              >Steam app ID<input
+                bind:value={metadataId}
+                inputmode="numeric"
+                placeholder="Number from the game’s Steam URL"
+                aria-invalid={steamAppIdInvalid}
+                aria-describedby={steamAppIdInvalid ? "match-steam-app-id-error" : undefined}
+                onkeydown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return;
+                  event.preventDefault();
+                  if (!event.repeat && canApplyMetadataId)
+                    void applyMatch(Number(metadataId));
+                }}
+              /></label
+            >
+            <button
               type="button"
               class="secondary-button"
-              onclick={searchMetadata}
-              disabled={!!busy ||
-                demoMode ||
-                !api.desktop ||
-                !metadataQuery.trim() ||
-                !selected}
-              >{#if busy === "search-metadata"}<LoaderCircle
-                  size={15}
-                  class="spin"
-                />{:else}<Search size={15} />{/if}Search</button
+              disabled={!canApplyMetadataId}
+              onclick={() => applyMatch(Number(metadataId))}>Apply app ID</button
             >
-          </div></label
-        >
-        {#if metadataSearchOutcome && "error" in metadataSearchOutcome}
-          <p class="form-error" role="alert">{metadataSearchOutcome.error}</p>
-        {:else if metadataSearchOutcome?.matches.length}<div class="metadata-results">
-            {#each metadataSearchOutcome.matches as match}<button
-                type="button"
-                disabled={!!busy}
-                onclick={() => applyMatch(match.appId)}
-                ><span>{match.title}</span><ArrowUpRight size={14} /></button
-              >{/each}
-          </div>{:else if metadataSearchOutcome}<p class="field-hint" role="status">
-            No matching games found. Try a shorter title or a different
-            spelling.
-          </p>{/if}
-        <details class="advanced-metadata">
-          <summary>Link by Steam app ID</summary>
-          <label
-            >Steam app ID<input
-              bind:value={metadataId}
-              inputmode="numeric"
-              placeholder="Number from the game’s Steam URL"
-            /></label
-          >
-          <button
-            type="button"
-            class="secondary-button"
-            disabled={!!busy || demoMode || !api.desktop || !metadataId}
-            onclick={() => applyMatch(Number(metadataId))}>Apply app ID</button
-          >
-        </details>
-        {#if selected}<details class="advanced-metadata">
+            {#if steamAppIdInvalid}
+              <p id="match-steam-app-id-error" class="form-error" role="alert">{formError}</p>
+            {/if}
+          </details>
+        {/if}
+        {#if selected}<details class="advanced-metadata" data-provider-matches>
             <summary>Provider matches</summary>
+            {#snippet providerField(
+              provider: ProviderMatchKey,
+              label: string,
+              options?: { inputmode?: "numeric"; placeholder?: string },
+            )}
+              {@const error = providerMatchErrors[provider]}
+              {@const errorId = `provider-match-${provider}-error`}
+              <label>
+                {label}<input
+                  aria-label={label}
+                  aria-invalid={!!error}
+                  aria-describedby={error ? errorId : undefined}
+                  inputmode={options?.inputmode}
+                  placeholder={options?.placeholder}
+                  value={selected?.providerIds?.[provider] ?? ""}
+                  onchange={(e) => setProviderMatch(provider, e.currentTarget)}
+                />
+              </label>
+              {#if error}<p id={errorId} class="form-error" role="alert">{error}</p>{/if}
+            {/snippet}
             <p class="field-hint">
               Set a specific listing when a title is ambiguous. Clear an ID to
               return to automatic matching.
             </p>
-            <label
-              >IGDB game ID<input
-                aria-label="IGDB game ID"
-                inputmode="numeric"
-                value={selected.providerIds?.igdb ?? ""}
-                onchange={(e) => setProviderId("igdb", e.currentTarget.value)}
-              /></label
-            >
-            <label
-              >SteamGridDB game ID<input
-                aria-label="SteamGridDB game ID"
-                inputmode="numeric"
-                value={selected.providerIds?.steamgriddb ?? ""}
-                onchange={(e) =>
-                  setProviderId("steamgriddb", e.currentTarget.value)}
-              /></label
-            >
-            <label
-              >HowLongToBeat game ID<input
-                aria-label="HowLongToBeat game ID"
-                inputmode="numeric"
-                value={selected.providerIds?.hltb ?? ""}
-                onchange={(e) => setProviderId("hltb", e.currentTarget.value)}
-              /></label
-            >
-            <label
-              >Metacritic game slug<input
-                aria-label="Metacritic game slug"
-                placeholder="e.g. portal-2"
-                value={selected.providerIds?.metacriticSlug ?? ""}
-                onchange={(e) => {
-                  const value = e.currentTarget.value.trim();
-                  if (value && !/^[a-zA-Z0-9_-]{1,200}$/.test(value)) {
-                    notify(
-                      "Enter the slug from the Metacritic game URL.",
-                      true,
-                    );
-                    return;
-                  }
-                  updateGame(selected!.id, {
-                    providerIds: {
-                      ...selected!.providerIds,
-                      metacriticSlug: value || undefined,
-                    },
-                  });
-                }}
-              /></label
-            >
-            <label
-              >OpenCritic game path<input
-                aria-label="OpenCritic game path"
-                placeholder="e.g. 10181/hades"
-                value={selected.providerIds?.opencriticPath ?? ""}
-                onchange={(e) => {
-                  const value = e.currentTarget.value.trim();
-                  if (
-                    value &&
-                    !/^[1-9]\d*\/[a-zA-Z0-9_-]{1,200}$/.test(value)
-                  ) {
-                    notify(
-                      "Enter the number and slug after /game/ in the OpenCritic URL.",
-                      true,
-                    );
-                    return;
-                  }
-                  updateGame(selected!.id, {
-                    providerIds: {
-                      ...selected!.providerIds,
-                      opencriticPath: value || undefined,
-                    },
-                  });
-                }}
-              /></label
-            >
-            <label
-              >GOG review product ID<input
-                aria-label="GOG review product ID"
-                inputmode="numeric"
-                value={selected.providerIds?.gogReviews ?? ""}
-                onchange={(e) =>
-                  setProviderId("gogReviews", e.currentTarget.value)}
-              /></label
-            >
+            {@render providerField("igdb", "IGDB game ID", { inputmode: "numeric" })}
+            {@render providerField("steamgriddb", "SteamGridDB game ID", { inputmode: "numeric" })}
+            {@render providerField("hltb", "HowLongToBeat game ID", { inputmode: "numeric" })}
+            {@render providerField("metacriticSlug", "Metacritic game slug", { placeholder: "e.g. portal-2" })}
+            {@render providerField("opencriticPath", "OpenCritic game path", { placeholder: "e.g. 10181/hades" })}
+            {@render providerField("gogReviews", "GOG review product ID", { inputmode: "numeric" })}
             <p class="field-hint">
               Review matches fill automatically when available. Override only if
               a source matched the wrong edition. Metacritic uses the game slug
@@ -4340,38 +4891,17 @@
                     providers.revision,
                   )!.message}
                 </p>{/if}
-              <label
-                >ScreenScraper game ID<input
-                  aria-label="ScreenScraper game ID"
-                  inputmode="numeric"
-                  value={selected.providerIds?.screenscraper ?? ""}
-                  onchange={(e) =>
-                    setProviderId("screenscraper", e.currentTarget.value)}
-                /></label
-              >
-              <label
-                >ScreenScraper system ID override<input
-                  aria-label="ScreenScraper system ID"
-                  inputmode="numeric"
-                  value={selected.providerIds?.screenScraperSystem ?? ""}
-                  placeholder="Automatic for supported consoles"
-                  onchange={(e) =>
-                    setProviderId("screenScraperSystem", e.currentTarget.value)}
-                /></label
-              >
+              {@render providerField("screenscraper", "ScreenScraper game ID", { inputmode: "numeric" })}
+              {@render providerField("screenScraperSystem", "ScreenScraper system ID override", {
+                inputmode: "numeric",
+                placeholder: "Automatic for supported consoles",
+              })}
               <p class="field-hint">
                 Use a game ID when several versions share a title. Other
                 consoles also need a system ID from ScreenScraper.
               </p>
             {/if}
-            <label
-              >Nexus Mods game domain<input
-                aria-label="Nexus Mods game domain"
-                value={selected.providerIds?.nexus ?? ""}
-                placeholder="Game name from its Nexus URL"
-                onchange={(e) => setNexusDomain(e.currentTarget.value)}
-              /></label
-            >
+            {@render providerField("nexus", "Nexus Mods game domain", { placeholder: "Game name from its Nexus URL" })}
             <p class="field-hint">
               The Nexus button appears only when its catalog confirms published
               mods.
@@ -4380,17 +4910,29 @@
         {#if selected}<label
             >Display title<input
               value={selected.title}
-              onchange={(e) =>
-                updateGame(selected!.id, {
-                  title: e.currentTarget.value.trim() || selected!.title,
-                  titleOverride: true,
-                })}
+              onchange={(e) => {
+                const game = selected;
+                if (!game) return;
+                const input = e.currentTarget;
+                const title = input.value.trim() || game.title;
+                input.value = title;
+                if (title !== game.title)
+                  updateGame(game.id, { title, titleOverride: true });
+              }}
             /></label
-          >{/if}{#if formError}<p class="form-error" role="alert">
+          >{/if}{#if formError && !steamAppIdInvalid}<p class="form-error" role="alert">
             {formError}
           </p>{/if}
         <div class="dialog-footer">
-          <button type="button" class="secondary-button" onclick={closeModal}
+          <button
+            type="button"
+            class="secondary-button"
+            onmousedown={(event) => {
+              // Validation on blur can move the button before the click lands.
+              if (event.button === 0 && document.activeElement?.matches("[data-provider-matches] input"))
+                event.preventDefault();
+            }}
+            onclick={finishGameDetails}
             >Done</button
           >
         </div>
@@ -4438,17 +4980,32 @@
         >
       </div>
     {:else if modal === "screenshot"}<div class="screenshot-viewer">
-        {#if (selected?.screenshots.length ?? 0) > 1}<button
+        {#if screenshotList.length > 1}<button
             class="screenshot-nav prev"
             aria-label="Previous screenshot"
             onclick={() => stepScreenshot(-1)}><ChevronLeft size={20} /></button
-          >{/if}<img
-          class="full-screenshot"
-          src={screenshot}
-          alt={selected
-            ? `${selected.title} screenshot ${screenshotIndex + 1}`
-            : "Game screenshot"}
-        />{#if (selected?.screenshots.length ?? 0) > 1}<button
+          >{/if}
+        {#if !screenshotLoadFailed}
+          {@const image = screenshotList[screenshotIndex]}
+          {#key image}
+            <img
+              class="full-screenshot"
+              src={image}
+              alt={selected
+                ? `${selected.title} screenshot ${screenshotIndex + 1}`
+                : "Game screenshot"}
+              onerror={() => {
+                if (image === viewedScreenshot) screenshotLoadFailed = true;
+              }}
+            />
+          {/key}
+        {/if}
+        <div role="status">
+          {#if screenshotLoadFailed}
+            <p class="screenshot-load-error">Screenshot couldn’t load.</p>
+          {/if}
+        </div>
+        {#if screenshotList.length > 1}<button
             class="screenshot-nav next"
             aria-label="Next screenshot"
             onclick={() => stepScreenshot(1)}><ChevronRight size={20} /></button
@@ -4456,7 +5013,12 @@
       </div>{/if}
   {/if}
 </dialog>
-{#if toast}<div class:error={toastError} class="toast" role="status">
+{#if toast}<div
+    class:error={toastError}
+    class:above-library-footer={page === "library" && !selectedId && !demoMode && saveStatus === "error"}
+    class="toast"
+    role="status"
+  >
     {#if toastError}<Info size={18} />{:else}<CheckCircle2
         size={18}
       />{/if}<span>{toast}</span><button

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     FolderPlus,
     FolderOpen,
@@ -28,6 +29,10 @@
   } = $props();
   let pending = $state(false),
     error = $state("");
+  let mounted = true;
+  onDestroy(() => {
+    mounted = false;
+  });
   const hints: Record<AccountSource, string> = {
     steam: "Choose a Steam library folder or its steamapps folder.",
     epic: "Choose a library or game folder containing Epic installation records.",
@@ -41,13 +46,13 @@
     error = "";
     try {
       const path = await pick();
-      if (path)
+      if (mounted && path)
         await onchange(
           source,
           addLibraryFolder({ [source]: paths }, source, path),
         );
     } catch (e) {
-      error = String(e).replace(/^Error: /, "");
+      if (mounted) error = String(e).replace(/^Error: /, "");
     } finally {
       pending = false;
     }

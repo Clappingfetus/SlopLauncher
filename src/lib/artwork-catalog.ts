@@ -95,7 +95,7 @@ export class ArtworkCatalog {
           !this.fallbacks.get(record.url)?.includes(source)
         )
           continue;
-        if (record.path) this.remember(record.url, record.path, source);
+        if (record.path) this.storePath(record.url, record.path, source);
         else if (record.retryAt !== undefined && record.retryAt > 0) {
           this.retries.set(record.url, record.retryAt);
           this.unchecked.delete(record.url);
@@ -150,11 +150,14 @@ export class ArtworkCatalog {
     return this.sources.get(url) ?? url;
   }
   remember(url: string, path: string, source = url) {
+    if (this.storePath(url, path, source)) this.options.changed();
+  }
+  private storePath(url: string, path: string, source: string) {
     if (
       !this.urls.has(url) ||
       (source !== url && !this.fallbacks.get(url)?.includes(source))
     )
-      return;
+      return false;
     const changed =
       this.paths.get(url) !== path ||
       this.sources.get(url) !== source ||
@@ -164,7 +167,7 @@ export class ArtworkCatalog {
     this.unchecked.delete(url);
     this.retries.delete(url);
     if (changed) this.record(url);
-    if (!this.restoring) this.options.changed();
+    return true;
   }
   invalidate(url: string) {
     if (this.urls.has(url)) this.versions.set(url, ++this.nextVersion);
@@ -224,7 +227,7 @@ export class ArtworkCatalog {
         const source = [url, ...(this.fallbacks.get(url) ?? [])].find(
           (candidate) => found.has(candidate),
         );
-        if (source) this.remember(url, found.get(source)!, source);
+        if (source) this.storePath(url, found.get(source)!, source);
       }
     } catch {
       // The single-item preparation path also checks disk before downloading.

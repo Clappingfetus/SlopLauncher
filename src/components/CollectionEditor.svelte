@@ -8,6 +8,7 @@
   let {
     initial,
     games,
+    gameIndex,
     now = Date.now(),
     existing = false,
     onsave,
@@ -16,6 +17,7 @@
   }: {
     initial: GameCollection;
     games: Game[];
+    gameIndex: ReadonlyMap<string, Game>;
     now?: number;
     existing?: boolean;
     onsave: (value: GameCollection) => void;
@@ -25,7 +27,9 @@
   const start = untrack(() => initial);
   const pageSize = 24;
   const compareTitles = new Intl.Collator().compare;
+  const compareGames = (a: Game, b: Game) => compareTitles(a.title, b.title);
   let live = $state(!!start.rule);
+  let snapshotEdited = false;
   let automaticMembers = $derived(
     new Set(collectionMembers(start, games, now)),
   );
@@ -38,18 +42,28 @@
     confirmDelete = $state(false);
   let searchInput = $state<HTMLInputElement>();
   let gameList = $state<HTMLDivElement>();
+  let deleteButton = $state<HTMLButtonElement>();
+  let keepButton = $state<HTMLButtonElement>();
   let effectiveMembers = $derived(live ? automaticMembers : members);
-  let sortedGames = $derived(
-    [...games].sort((a, b) => compareTitles(a.title, b.title)),
+  let sortedGames = $derived([...games].sort(compareGames));
+  // Automatic membership cannot be edited here. Index only its matches in
+  // Selected only; larger manual selections reuse the library search as they change.
+  let searchSelectedGames = $derived(
+    selectedOnly && (live || effectiveMembers.size <= pageSize),
   );
-  // Index just the selected games when they fit on one page. Larger selections
-  // can reuse the library search as users check and uncheck games.
-  let smallSelection = $derived(selectedOnly && effectiveMembers.size <= pageSize);
-  let searchableGames = $derived(
-    smallSelection
-      ? sortedGames.filter((game) => effectiveMembers.has(game.id))
-      : sortedGames,
-  );
+  let searchableGames = $derived.by(() => {
+    if (!searchSelectedGames) return sortedGames;
+    if (!live)
+      return games.filter((game) => members.has(game.id)).sort(compareGames);
+
+    // The live rule produces IDs in library order, including ties in title sort.
+    const selected: Game[] = [];
+    for (const id of automaticMembers) {
+      const game = gameIndex.get(id);
+      if (game) selected.push(game);
+    }
+    return selected.sort(compareGames);
+  });
   let words = $derived(searchWords(query));
   let search = $derived(
     narrowGameSearch(
@@ -58,7 +72,7 @@
   );
   let foundGames = $derived(words.length ? search(words) : searchableGames);
   let matches = $derived(
-    selectedOnly && !smallSelection
+    selectedOnly && !searchSelectedGames
       ? foundGames.filter((game) => effectiveMembers.has(game.id))
       : foundGames,
   );
@@ -71,11 +85,10 @@
       (selectedOnly || matches.every((game) => effectiveMembers.has(game.id))),
   );
   let count = $derived.by(() => {
-    const selection = effectiveMembers;
-    if (!selection.size) return 0;
+    if (live) return automaticMembers.size;
     let total = 0;
-    for (const game of games) {
-      if (selection.has(game.id)) total++;
+    for (const id of members) {
+      if (gameIndex.has(id)) total++;
     }
     return total;
   });
@@ -103,6 +116,7 @@
     if (input.checked) next.add(id);
     else next.delete(id);
     members = next;
+    snapshotEdited = true;
     if (selectedOnly) requestedPage = page;
     if (selectedOnly && !input.checked && document.activeElement === input) {
       const row = input.closest(".collection-game-row");
@@ -130,6 +144,14 @@
       for (const game of matches) next.add(game.id);
     }
     members = next;
+    snapshotEdited = true;
+  }
+  async function showDeleteConfirmation(show: boolean) {
+    confirmDelete = show;
+    await tick();
+    const button = show ? keepButton : deleteButton;
+    if (button?.isConnected && document.activeElement === document.body)
+      button.focus();
   }
   function save(e: SubmitEvent) {
     e.preventDefault();
@@ -163,7 +185,7 @@
         aria-label="Keep matching automatically"
         checked={live}
         onchange={(e) => {
-          if (!e.currentTarget.checked)
+          if (!e.currentTarget.checked && !snapshotEdited)
             members = existing
               ? new Set(automaticMembers)
               : new Set(start.gameIds);
@@ -293,13 +315,19 @@
         Delete this collection? Your games and files stay in your library.
       </p>
       <div class="provider-setting-actions">
-        <button class="text-button" onclick={() => (confirmDelete = false)}
+        <button
+          class="text-button"
+          bind:this={keepButton}
+          onclick={() => showDeleteConfirmation(false)}
           >Keep collection</button
         ><button class="danger-button" onclick={ondelete}
           >Delete collection</button
         >
       </div>
-    {:else}<button class="text-button" onclick={() => (confirmDelete = true)}
+    {:else}<button
+        class="text-button"
+        bind:this={deleteButton}
+        onclick={() => showDeleteConfirmation(true)}
         ><Trash2 size={14} />Delete collection…</button
       >{/if}
   </div>{/if}

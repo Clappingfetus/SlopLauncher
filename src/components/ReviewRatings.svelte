@@ -1,17 +1,38 @@
 <script lang="ts">
   import { Star, ArrowUpRight } from "@lucide/svelte";
-  import type { Game } from "../lib/types";
+  import type { Game, ReviewRating } from "../lib/types";
   import { consensus, ratingRows, reviewNames } from "../lib/ratings";
   import { openResource } from "../lib/backend";
+  import { preferredCopy } from "../lib/library";
+  import { gameContextIdentity } from "../lib/versions";
   let { game, onmatch }: { game: Game; onmatch: () => void } = $props();
   let rows = $derived(game.reviewSummary ?? ratingRows([game]));
   let combined = $derived(consensus(rows));
-  let error = $state("");
-  async function open(url: string) {
+  let hasSteamCopy = $derived(game.copies.some((copy) => copy.source === "steam"));
+  let linkIdentity = $derived(
+    JSON.stringify([game.addedAt, gameContextIdentity(game, preferredCopy(game))]),
+  );
+  let latestOpen: symbol | undefined;
+  let failedLink = $state.raw<ReviewRating | null>(null);
+  $effect(() => {
+    void linkIdentity;
+    failedLink = null;
+    return () => { latestOpen = undefined; };
+  });
+  function isCurrentLink({ source, url }: ReviewRating) {
+    return (source !== "steam" || hasSteamCopy) &&
+      rows.some((row) => row.source === source && row.rating?.url === url);
+  }
+  async function open(rating: ReviewRating) {
+    const request = Symbol();
+    const identity = linkIdentity;
+    latestOpen = request;
+    failedLink = null;
     try {
-      await openResource(url);
+      await openResource(rating.url);
     } catch {
-      error = "Could not open the review page.";
+      if (latestOpen === request && linkIdentity === identity && isCurrentLink(rating))
+        failedLink = rating;
     }
   }
 </script>
@@ -64,9 +85,8 @@
         {#if row.rating}
           <button
             class="review-value"
-            disabled={row.source === "steam" &&
-              !game.copies.some((c) => c.source === "steam")}
-            onclick={() => open(row.rating!.url)}
+            disabled={row.source === "steam" && !hasSteamCopy}
+            onclick={() => open(row.rating!)}
             title={`Open ${reviewNames[row.source]} reviews`}
           >
             {row.rating.value.toFixed(row.rating.scale === 100 ? 0 : 1)}<small
@@ -116,7 +136,9 @@
       fails.
     </p>
   </details>
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if failedLink && isCurrentLink(failedLink)}
+    <p role="alert">Could not open the review page.</p>
+  {/if}
 </section>
 
 <style>

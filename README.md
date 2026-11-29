@@ -17,8 +17,9 @@ SlopLauncher brings your owned games, installed games, and manually added titles
 
 Built around responsive navigation, local persistence, and a quiet interface. **Early development:** expect rough edges and changing third-party integrations. There is no signed installer or automatic updater yet.
 
-![SlopLauncher library with fictional sample titles and blurred cover artwork](docs/media/library.png)
-*Current application UI with fictional sample titles and blurred covers from a private library. No account data or real game titles are shown.*
+![SlopLauncher Library with fictional games and sample cover illustrations](docs/media/library.png)
+
+*Library view with fictional games and sample artwork.*
 
 ## Yes, it is entirely vibe coded
 
@@ -47,26 +48,41 @@ Underneath the vibes are actual tests, a Rust backend, and an ongoing campaign a
 
 **Steam · Epic Games · GOG · Amazon Games · itch.io**
 
-Connect accounts for owned libraries, scan supported local installations, or add games manually. Install and launch actions use available store-client handoffs; this is not a replacement download engine. Store clients may still be required. Unofficial store protocols can change.
+Connect accounts for owned libraries, scan supported local installations, or add games manually. SlopLauncher can also detect installs started directly in Steam. Supported install and launch actions hand off to the appropriate store client. Unofficial store protocols can change.
 
-**Emulation is an experimental alpha feature.** Emulated games use configurable profiles for RetroArch and other emulators, including PlayStation, Switch, GameCube, and Wii U systems. Supply your own emulator and game files; platform support in the launcher does not guarantee compatibility in an emulator.
+**Emulation is an experimental alpha feature.** Emulated games use configurable profiles for RetroArch and other emulators, including PlayStation, Switch, GameCube, and Wii U systems. Supply your own emulator and game files, and check that the emulator supports your game.
 
 ### Details worth opening
 
-- **Metadata & artwork:** optional IGDB and SteamGridDB integrations. Native store covers take priority; SteamGridDB fills gaps by default for PC games. Choose alternate covers or backgrounds per game. The first scan of a large library can take a while. Later launches reuse saved details and cached artwork for much faster startup.
-- **Useful links:** PCGamingWiki, HowLongToBeat, relevant store/community pages, and verified Nexus Mods entries live in game details.
-- **Ratings:** Steam, GOG, Metacritic, and itch.io user ratings alongside OpenCritic critic scores, when available. The consensus weights the user category **60%** and critics **40%**; when only one category exists, it supplies the score. Sorting uses the precise score; stars display in half-star increments.
-- **Achievements:** Steam achievement progress and explicitly linked RetroAchievements profiles. Your emulator earns RetroAchievements; SlopLauncher displays progress.
+- **Metadata and artwork.** Connect IGDB, SteamGridDB, or ScreenScraper if you want additional information and artwork. Native store covers take priority for PC games, and SteamGridDB can fill gaps. ScreenScraper can supply console metadata and box art for emulated games. Choose alternate covers or backgrounds per game.
+- **Useful links.** Open PCGamingWiki, HowLongToBeat, relevant store and community pages, and verified Nexus Mods entries from game details.
+- **Ratings.** See Steam, GOG, Metacritic, and itch.io user ratings alongside OpenCritic critic scores, when available. The consensus weights user ratings **60%** and critic scores **40%**. When only one category is available, it supplies the score. Sorting uses the precise score and stars display in half-star increments.
+- **Achievements.** See Steam achievement progress and link individual emulated games to RetroAchievements sets. The catalog remains visible when player progress is unavailable.
+- **Screenshots.** Browse a game's gallery from its details page. The viewer keeps its place when the gallery refreshes and supports keyboard navigation.
 
-Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order.
+Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order. On a fresh desktop launch, Home prepares cached artwork behind the animated SlopLauncher mark and its ten-second progress display.
 
-Library filters include sources and tags. Select multiple games with the selection controls, Ctrl-click, or Shift-click to update favorites, hidden status, collections, or banish them together. Banished games stay blocked from imports and scans; restore them from **Settings → Banished games** to fetch fresh metadata and artwork. Installed game files and personal notes are kept.
+Library filters include sources and tags. Select multiple games with the selection controls, Ctrl-click, or Shift-click to update favorites, hidden status, collections, or banish them together. Banished games stay blocked from imports and scans. Restore them from **Settings → Banished games** to fetch fresh metadata and artwork. Installed game files and personal notes are kept.
 
-External data is cached and refreshed through a bounded background queue. New games and identity changes are handled dynamically; failed providers leave the library usable. Data coverage and matching quality vary by service.
+External data is cached and refreshed through a bounded background queue. New games and identity changes are handled dynamically, and failed providers leave the library usable. Data coverage and matching quality vary by service.
+
+## Screenshots
+
+![Desktop startup with the glowing S outline and percentage above the progress bar](docs/media/startup.png)
+
+*Desktop startup with the animated S outline and elapsed-time progress.*
+
+![Home showing horizontal shelves of fictional games](docs/media/home.png)
+
+*Home shelves with fictional games and sample artwork.*
+
+![Game details for a fictional entry with artwork and game actions](docs/media/game-details.png)
+
+*Game details for a fictional title, with sample artwork and library actions.*
 
 ## Getting started
 
-Download the [Windows x64 executable](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.67) from the latest public prerelease. It requires Microsoft Edge WebView2 Runtime and is unsigned; see the release notes and checksum before running it.
+Download the Windows x64 executable from the [v0.9.68 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.68). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -116,12 +132,12 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 ## Recent changes
 
-- Resize the sidebar by dragging its edge, and fit more collections into the available space.
-- Enjoy a slimmer, less distracting activity bar with a quick way to refresh missing game details.
-- Recognize your connected game stores more easily with their familiar icons.
-- Check Settings to see which games are missing details or have covers that could not be saved.
-- Find your games and their covers more quickly when the app starts.
-- Create Smart Collections that automatically gather games based on rules you choose.
+- See the animated S outline, thicker glowing progress bar, and visible percentage on startup while Home loads cached covers.
+- Detect Steam installs started from the Steam client and keep installation information current when scans overlap.
+- Recover more reliably from store sign-in, game launch, and save failures.
+- Keep your place when browsing screenshots, returning to search, or editing collections.
+
+Read the [v0.9.68 changelog](CHANGELOG.md) for the complete release notes.
 
 ---
 
