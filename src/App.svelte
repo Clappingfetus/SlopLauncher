@@ -3171,7 +3171,11 @@
     void refreshSteamHistory();
   }}
 />
-{#if launching}<LaunchSplash oncomplete={() => (launching = false)} />{/if}
+{#if launching}<LaunchSplash
+    {ready}
+    failed={!!loadError}
+    oncomplete={() => (launching = false)}
+  />{/if}
 <div
   class="app-shell"
   inert={libraryMutation || launching}

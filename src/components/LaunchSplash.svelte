@@ -1,10 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import AppLogo from "./AppLogo.svelte";
+  import { artworkStats } from "../lib/backend";
+  import { launchLimits, launchTracker, type LaunchState } from "../lib/launch-readiness";
 
-  let { oncomplete }: { oncomplete: () => void } = $props();
-  let fill: HTMLSpanElement;
+  let {
+    ready,
+    failed,
+    oncomplete,
+  }: { ready: boolean; failed: boolean; oncomplete: () => void } = $props();
   let progress = $state(0);
+  let stage = $state<LaunchState["stage"]>("library");
+  const messages = {
+    library: "Opening your library…",
+    artwork: "Loading artwork…",
+    settling: "Almost ready…",
+  };
 
   const echoes = Array.from({ length: 14 }, (_, index) => ({
     scale: 1.07 + index * 0.1,
@@ -12,28 +23,87 @@
   }));
 
   onMount(() => {
-    // The fill supplies the clock for both the accessible value and Home reveal.
-    const started = performance.now();
-    const animation = fill.animate(
-      [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
-      { duration: 6_000, fill: "forwards" },
-    );
-    // Anchor the document-timeline animation before the browser's first paint.
-    animation.startTime = started;
-    const update = setInterval(() => {
-      const elapsed = animation.effect?.getComputedTiming().progress ?? 0;
-      progress = Math.floor(elapsed * 100);
-    }, 100);
-    let finishFrame = 0;
-    void animation.finished.then(() => {
-      clearInterval(update);
-      progress = 100;
-      finishFrame = requestAnimationFrame(oncomplete);
-    }, () => {});
+    const track = launchTracker(performance.now());
+    const decoded = new WeakMap<HTMLImageElement, string>();
+    const decoding = new WeakMap<HTMLImageElement, string>();
+    let fontsReady = !document.fonts;
+    void document.fonts?.ready.then(() => (fontsReady = true));
+    let frame = 0;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      // Let the final bar value paint before the splash leaves.
+      frame = requestAnimationFrame(oncomplete);
+    };
+
+    const inView = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 &&
+        box.bottom > 0 && box.top < innerHeight &&
+        box.right > 0 && box.left < innerWidth;
+    };
+    // Reads the live page, so any library size, source or later addition counts.
+    function observe() {
+      const page = document.querySelector(".app-shell main");
+      let images = 0;
+      let pendingImages = 0;
+      for (const element of page?.querySelectorAll("img, .cover-fallback") ?? []) {
+        if (!inView(element)) continue;
+        if (element instanceof HTMLImageElement) {
+          images++;
+          const src = element.currentSrc || element.src;
+          if (decoded.get(element) === src) continue;
+          pendingImages++;
+          if (element.complete && decoding.get(element) !== src) {
+            decoding.set(element, src);
+            // A broken image settles too: its card swaps to a fallback.
+            const settle = () => decoded.set(element, src);
+            void element.decode().then(settle, settle);
+          }
+        } else if (element.classList.contains("loading-art")) {
+          images++;
+          pendingImages++;
+        }
+      }
+      const shelves = [...(page?.querySelectorAll(".home-shelf") ?? [])];
+      const { active, queued } = artworkStats();
+      return {
+        images,
+        pendingImages,
+        pendingDecodes: active + queued,
+        layout: [
+          page?.scrollHeight,
+          page?.clientWidth,
+          page?.querySelectorAll(".game-card").length,
+          ...shelves.slice(0, 4).map((s) => Math.round(s.getBoundingClientRect().top)),
+        ].join(),
+      };
+    }
+    function step(now: number) {
+      const state = track({
+        now,
+        libraryReady: ready,
+        failed,
+        fontsReady,
+        ...observe(),
+      });
+      progress = state.progress;
+      stage = state.stage;
+      if (state.done) finish();
+      else frame = requestAnimationFrame(step);
+    }
+    frame = requestAnimationFrame(step);
+    // Frames pause in a hidden window; the safety limit must not.
+    const timeout = setTimeout(() => {
+      cancelAnimationFrame(frame);
+      finished = true;
+      oncomplete();
+    }, launchLimits.maximumMs + 250);
     return () => {
-      clearInterval(update);
-      cancelAnimationFrame(finishFrame);
-      animation.cancel();
+      finished = true;
+      cancelAnimationFrame(frame);
+      clearTimeout(timeout);
     };
   });
 </script>
@@ -53,18 +123,18 @@
   </div>
   <div class="launch-caption">
     <div class="launch-caption-text">
-      <p class="launch-message" role="status">Opening your library…</p>
+      <p class="launch-message" role="status">{messages[stage]}</p>
       <span class="launch-percent" aria-hidden="true">{progress}%</span>
     </div>
     <div
       class="launch-progress"
       role="progressbar"
-      aria-label="Startup timer"
+      aria-label="Startup progress"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={progress}
     >
-      <span class="launch-fill" bind:this={fill}></span>
+      <span class="launch-fill" style:transform={`scaleX(${progress / 100})`}></span>
     </div>
   </div>
 </div>
@@ -153,6 +223,7 @@
       drop-shadow(0 0 12px color-mix(in srgb, var(--accent) 42%, transparent));
     transform: scaleX(0);
     transform-origin: left center;
+    transition: transform .18s ease-out;
   }
   @keyframes launch-radiate {
     from { transform: scale(1); opacity: 0; }
