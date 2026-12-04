@@ -138,6 +138,7 @@
 >
   <div class="home-heading">
     <div>
+      <div class="page-eyebrow">YOUR SPACE</div>
       <h1>Home <span>{count}</span></h1>
     </div>
     <div>

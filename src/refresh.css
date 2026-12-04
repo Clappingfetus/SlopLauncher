@@ -1,0 +1,417 @@
+/* Visual refresh: colour, depth, motion and a shared page frame. Card sizes and
+   grid spacing stay in styles.css so library density is unchanged. Everything is
+   mixed from the theme tokens so every palette picks it up. The :root prefix
+   outranks component-scoped styles without !important. */
+
+:root {
+  --glow: color-mix(in srgb, var(--accent) 11%, transparent);
+  --tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --edge: color-mix(in srgb, var(--text) 9%, transparent);
+  --lift: 0 10px 24px var(--shadow), 0 2px 6px var(--shadow);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root ::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* Ambient light and a layered sidebar */
+:root .workspace {
+  background:
+    radial-gradient(900px 340px at 18% -120px, var(--glow), transparent 70%),
+    radial-gradient(700px 300px at 100% -140px, var(--glow), transparent 70%),
+    var(--bg);
+}
+:root .sidebar {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--sidebar)), var(--sidebar) 240px);
+  border-right-color: var(--edge);
+}
+:root .sidebar-library-nav {
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  border-radius: 10px;
+}
+:root .brand {
+  font-weight: 700;
+}
+:root nav button,
+:root .sidebar-bottom > button {
+  border-radius: 8px;
+  transition: background 0.14s, color 0.14s;
+}
+:root nav button.nav-active,
+:root .sidebar-bottom > button.nav-active {
+  background: linear-gradient(90deg, var(--tint), color-mix(in srgb, var(--accent) 5%, transparent));
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--text);
+}
+:root nav button.nav-active > svg,
+:root .sidebar-bottom > button.nav-active > svg {
+  color: var(--accent);
+}
+:root .topbar {
+  border-bottom-color: var(--edge);
+}
+
+/* Headings */
+:root h1,
+:root .shelf-heading h2 {
+  font-family: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+:root .library-heading h1,
+:root .home-heading h1,
+:root .settings-page h1 {
+  font-weight: 700;
+  letter-spacing: -0.7px;
+}
+:root .page-eyebrow {
+  color: var(--accent);
+}
+:root .library-heading h1 > .heading-count,
+:root .home-heading h1 span {
+  background: var(--tint);
+  border-color: transparent;
+  border-radius: 999px;
+  padding-inline: 9px;
+  color: var(--text);
+}
+:root .shelf-heading h2 {
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+:root .shelf-title span:first-of-type {
+  text-underline-offset: 4px;
+}
+
+/* Cards: lift, accent ring and a soft scrim behind the play button */
+:root .cover-wrap {
+  border-radius: 9px;
+  box-shadow: 0 3px 10px var(--shadow);
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+:root .cover-wrap::after {
+  border-color: var(--edge);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+:root .cover-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  z-index: 1;
+  background: linear-gradient(transparent, #000a);
+  opacity: 0;
+  transition: opacity 0.18s;
+  pointer-events: none;
+}
+:root .cover-wrap:hover,
+:root .cover-wrap:focus-within {
+  transform: translateY(-3px);
+  box-shadow: var(--lift), 0 0 18px var(--tint);
+}
+:root .cover-wrap:hover::before,
+:root .cover-wrap:focus-within::before {
+  opacity: 1;
+}
+:root .cover-wrap:hover::after {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root .cover-wrap .card-play,
+:root .cover-wrap .card-favorite,
+:root .cover-wrap .card-hide,
+:root .cover-wrap .card-select {
+  z-index: 3;
+}
+:root .card-favorite,
+:root .card-hide {
+  background: #0b0d10b8;
+  backdrop-filter: blur(6px);
+}
+:root .card-favorite.active {
+  color: #ff8fa3;
+}
+:root .card-play {
+  box-shadow: 0 4px 16px #0007, 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:root .game-title {
+  font-weight: 600;
+  transition: color 0.14s;
+}
+:root .game-caption .installed-indicator {
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
+
+/* Shelves */
+:root .shelf-track {
+  padding-top: 6px;
+  margin-top: -2px;
+  scrollbar-color: transparent transparent;
+}
+:root .shelf-scroller:hover .shelf-track,
+:root .shelf-scroller:focus-within .shelf-track {
+  scrollbar-color: color-mix(in srgb, var(--accent) 40%, var(--line)) transparent;
+}
+:root .shelf-arrow {
+  border-radius: 999px;
+  height: 34px;
+  width: 34px;
+  top: calc(50% - 34px);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(8px);
+  border-color: var(--edge);
+}
+:root .shelf-arrow:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Library cues borrowed from desktop store clients: a rule that runs out from
+   each shelf title, a light sweep across the hovered cover, a green Play. */
+:root .shelf-heading h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, var(--line)), transparent);
+}
+:root .cover-button {
+  position: relative;
+}
+:root .cover-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(115deg, transparent 35%, #ffffff26 50%, transparent 65%) 120% 0 / 250% 100% no-repeat;
+  opacity: 0;
+  pointer-events: none;
+}
+:root .cover-wrap:hover .cover-button::after {
+  opacity: 1;
+  background-position: -20% 0;
+  transition: background-position 0.6s var(--ease), opacity 0.15s;
+}
+:root .detail-actions .play-button {
+  min-width: 150px;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, #3f8a2c, #2c6b1f);
+  box-shadow: 0 3px 14px #2c6b1f66;
+}
+:root .detail-actions .play-button:hover:not(:disabled) {
+  box-shadow: 0 4px 20px #4d9c3666;
+}
+
+/* Controls */
+:root .primary-button {
+  border-radius: 8px;
+  font-weight: 600;
+  border-color: transparent;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 90%, #fff), var(--accent));
+  box-shadow: 0 2px 10px var(--glow);
+}
+:root .primary-button:hover:not(:disabled) {
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+:root .secondary-button,
+:root .game-link-button,
+:root .library-search,
+:root .shelf-jump select {
+  border-radius: 8px;
+}
+:root .secondary-button {
+  border-color: var(--edge);
+}
+:root .secondary-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+:root .shelf-jump select {
+  background: var(--surface);
+}
+:root .library-search:focus-within {
+  box-shadow: 0 0 0 3px var(--tint);
+}
+:root .filter-pills > button {
+  border-radius: 999px;
+  transition: background 0.14s, color 0.14s;
+}
+:root .filter-pills > button.chosen {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* Panels, dialogs and details */
+:root .source-panel,
+:root .settings-panel,
+:root .setup-entry {
+  border-color: var(--edge);
+}
+:root .source-panel {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 5%, var(--surface)), var(--surface) 55%);
+  transition: border-color 0.15s;
+}
+:root .source-panel:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+:root dialog {
+  border-color: var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 30px 100px #0009, 0 0 0 1px var(--glow);
+}
+:root .detail-hero > img {
+  opacity: 0.92;
+}
+:root .hero-shade {
+  background:
+    linear-gradient(0deg, var(--bg) 2%, color-mix(in srgb, var(--bg) 55%, transparent) 38%, transparent 80%),
+    linear-gradient(90deg, color-mix(in srgb, var(--bg) 60%, transparent), transparent 60%);
+}
+:root .detail-poster {
+  border-radius: 10px;
+  border-color: var(--edge);
+  box-shadow: 0 18px 48px #0008, 0 0 28px var(--glow);
+}
+:root .detail-identity h1 {
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .cover-wrap,
+  :root .cover-wrap::before,
+  :root .cover-wrap img,
+  :root .card-play,
+  :root .cover-button::after {
+    transition: none !important;
+  }
+  :root .cover-wrap:hover,
+  :root .cover-wrap:focus-within {
+    transform: none;
+  }
+}
+
+/* The scrolling grid starts flush with its viewport, so a lift would be cut off. */
+:root .game-grid .cover-wrap:hover,
+:root .game-grid .cover-wrap:focus-within {
+  transform: none;
+}
+
+/* One page frame: shared gutter, title position and heading size everywhere. */
+:root .topbar {
+  height: 54px;
+  min-height: 54px;
+  padding-inline: 36px;
+}
+:root .workspace .home-page,
+:root .workspace .settings-page,
+:root .workspace .sources-page,
+:root .workspace .library-page {
+  padding-top: 20px;
+  padding-inline: 36px;
+}
+:root .workspace .page-eyebrow {
+  font-size: 10px;
+  letter-spacing: 1.8px;
+  margin: 0 0 6px;
+}
+:root .workspace .library-heading h1,
+:root .workspace .home-heading h1,
+:root .workspace .settings-page h1,
+:root .workspace .sources-heading h1 {
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0;
+}
+:root .workspace .home-heading,
+:root .workspace .settings-page-heading {
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+:root .library-subline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+:root .library-subline .library-subtitle,
+:root .library-subline .collection-edit-button {
+  margin: 0;
+  padding-block: 0;
+}
+:root .settings-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+:root .settings-maintenance {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 24px;
+}
+:root .settings-maintenance > * {
+  margin: 0;
+}
+:root .library-footer {
+  padding-block: 8px 9px;
+  border-top-color: var(--edge);
+}
+
+/* One look for form controls and panels. */
+:root .workspace select,
+:root dialog select {
+  min-height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  color: var(--text);
+}
+:root .workspace .library-toolbar .sort-control select {
+  border-color: transparent;
+  background-color: transparent;
+}
+:root .workspace input:not([type="checkbox"], [type="range"], [type="radio"]),
+:root .workspace textarea,
+:root dialog input:not([type="checkbox"], [type="range"], [type="radio"]),
+:root dialog textarea {
+  border-radius: 8px;
+}
+:root .settings-panel,
+:root .source-panel,
+:root .sources-page .source-panel,
+:root .game-facts,
+:root .banished-settings-card {
+  border-radius: 12px;
+}
+:root .settings-panel h2 {
+  font-weight: 700;
+}
+:root .details-main h2,
+:root .game-facts h2 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Details: a shorter hero brings the description above the fold. */
+:root .detail-hero {
+  height: clamp(170px, 26vh, 250px);
+}
+:root .detail-tabs {
+  margin-top: 18px;
+}
+:root .detail-tabs > span {
+  padding-block: 11px;
+}
+:root .details-columns {
+  margin-top: 20px;
+}
+:root .details-main > :first-child {
+  margin-top: 0;
+}
+:root .details-main > section {
+  margin-block: 0 28px;
+}
+:root .game-facts .status-fact select {
+  width: 100%;
+}

@@ -2,6 +2,7 @@ import { mount } from "svelte";
 import App from "./App.svelte";
 import { desktop } from "./lib/backend";
 import "./styles.css";
+import "./refresh.css";
 
 const navigation = performance.getEntriesByType("navigation")[0] as
   | PerformanceNavigationTiming

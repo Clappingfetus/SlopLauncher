@@ -135,6 +135,23 @@ export const themes = [
       "#ffffff",
     ],
   },
+  {
+    id: "slate",
+    name: "Slate",
+    mode: "dark",
+    colors: [
+      "#171d25",
+      "#131920",
+      "#1f2733",
+      "#2a3646",
+      "#374457",
+      "#dfe6ee",
+      "#a5b4c4",
+      "#93a4b6",
+      "#7cc2f0",
+      "#0b2438",
+    ],
+  },
 ] as const;
 export type ThemeId = (typeof themes)[number]["id"];
 const tokens = [

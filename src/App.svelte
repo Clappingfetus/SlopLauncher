@@ -3471,6 +3471,7 @@
             <div class="page-eyebrow">PREFERENCES</div>
             <h1 id="settings-page-title">Settings</h1>
           </div>
+          <div class="settings-heading-actions">
           <span class="settings-save-state"
             >{saveStatus === "error"
               ? "Could not save changes"
@@ -3480,37 +3481,11 @@
                 >Retry save</button
               >{/if}</span
           >
-        </div>
-        <button
-          class="banished-settings-card"
-          onclick={() => openModal("banished")}
-          disabled={demoMode}
-          ><span
-            ><strong>Banished games</strong><small
-              >Manage games blocked from imports and scans</small
-            ></span
-          ><b>{banishedGroups.length}</b><ChevronDown size={16} /></button
-        >
-        <MetadataStatus
-          games={presentedGames}
-          failures={failedCovers}
-          onrefresh={scanMissingMetadata}
-          onopen={(game) => {
-            page = "library";
-            openGame(game);
-          }}
-          busy={enrichmentProgress.running + enrichmentProgress.queued > 0 ||
-            demoMode ||
-            !ready}
-        />
-        <div class="setup-entry">
-          <p>
-            Need help connecting your games, artwork or achievements? Set up
-            only the services you want.
-          </p>
           <button class="secondary-button" onclick={showSetup}
+            title="Connect games, artwork or achievements"
             >Setup wizard</button
           >
+          </div>
         </div>
         <div class="settings-columns">
           <div class="settings-column">
@@ -3711,6 +3686,30 @@
             />
           </div>
         </div>
+        <div class="settings-maintenance">
+        <MetadataStatus
+          games={presentedGames}
+          failures={failedCovers}
+          onrefresh={scanMissingMetadata}
+          onopen={(game) => {
+            page = "library";
+            openGame(game);
+          }}
+          busy={enrichmentProgress.running + enrichmentProgress.queued > 0 ||
+            demoMode ||
+            !ready}
+        />
+        <button
+          class="banished-settings-card"
+          onclick={() => openModal("banished")}
+          disabled={demoMode}
+          ><span
+            ><strong>Banished games</strong><small
+              >Manage games blocked from imports and scans</small
+            ></span
+          ><b>{banishedGroups.length}</b><ChevronDown size={16} /></button
+        >
+        </div>
       </main>
     {:else if selected}
       {@const copy = preferredCopy(selected)}
@@ -3858,21 +3857,6 @@
           </div>
           <div class="details-columns">
             <div class="details-main">
-              <ReviewRatings
-                game={selected}
-                onmatch={() => {
-                  metadataId = String(selected?.metadataId ?? "");
-                  openModal("metadata");
-                }}
-              />
-              <PlayActivity
-                game={selected}
-                refreshing={historyRefreshing}
-                steamConnection={steamHistoryConnection}
-                onrefresh={steamHistoryConnection === "connected"
-                  ? () => void refreshSteamHistory(true)
-                  : undefined}
-              />
               <section class="about-section">
                 <h2>About the game</h2>
                 <p>
@@ -3887,24 +3871,6 @@
                     }}>Find game details <ArrowUpRight size={14} /></button
                   >{/if}
               </section>
-              {#key selected.id}
-                <GameTags
-                  tags={selected.tags ?? []}
-                  customTags={(selectedId ? gameIndex.get(selectedId)?.tags : undefined) ?? []}
-                  suggestions={tags}
-                  onchange={(values) =>
-                    updateGame(selected!.id, { tags: values })}
-                  onfilter={browseTag}
-                />
-              {/key}
-              <GameCollections
-                bind:this={gameCollections}
-                gameId={selected.id}
-                collections={resolvedCollections}
-                disabled={demoMode}
-                onchange={changeMembership}
-                oncreate={() => editCollection(undefined, selected!.id)}
-              />
               {#if selected.screenshots.length}<section
                   class="screenshots-section"
                 >
@@ -3925,6 +3891,14 @@
                       >{/each}
                   </div>
                 </section>{/if}
+              <PlayActivity
+                game={selected}
+                refreshing={historyRefreshing}
+                steamConnection={steamHistoryConnection}
+                onrefresh={steamHistoryConnection === "connected"
+                  ? () => void refreshSteamHistory(true)
+                  : undefined}
+              />
               {#key identity(selected, achievementProvider, achievementRevision)}
                 <Achievements
                   game={selected}
@@ -3949,6 +3923,31 @@
                   )}
                 />
               {/key}
+              <ReviewRatings
+                game={selected}
+                onmatch={() => {
+                  metadataId = String(selected?.metadataId ?? "");
+                  openModal("metadata");
+                }}
+              />
+              {#key selected.id}
+                <GameTags
+                  tags={selected.tags ?? []}
+                  customTags={(selectedId ? gameIndex.get(selectedId)?.tags : undefined) ?? []}
+                  suggestions={tags}
+                  onchange={(values) =>
+                    updateGame(selected!.id, { tags: values })}
+                  onfilter={browseTag}
+                />
+              {/key}
+              <GameCollections
+                bind:this={gameCollections}
+                gameId={selected.id}
+                collections={resolvedCollections}
+                disabled={demoMode}
+                onchange={changeMembership}
+                oncreate={() => editCollection(undefined, selected!.id)}
+              />
               <section class="notes-section">
                 <h2>Your notes</h2>
                 <textarea
@@ -3973,8 +3972,22 @@
               </section>
             </div>
             <aside class="game-facts">
-              <CompletionTimes game={selected} />
               <h2>In your library</h2>
+              <label class="fact status-fact"
+                ><span>Your progress</span><select
+                  aria-label="Your progress"
+                  value={selected.status}
+                  onchange={(e) =>
+                    updateGame(selected!.id, {
+                      status: e.currentTarget.value as Game["status"],
+                    })}
+                  ><option value="unplayed">Not started</option><option
+                    value="playing">Playing</option
+                  ><option value="completed">Completed</option><option
+                    value="on-hold">On hold</option
+                  ></select
+                ></label
+              >
               <div class="fact">
                 <span>Availability</span><strong
                   >{copy?.installed ? "Installed" : "Not installed"}</strong
@@ -3998,23 +4011,10 @@
                   >{releaseLabel(selected)}</strong
                 >
               </div>
-              <label class="fact status-fact"
-                ><span>Your progress</span><select
-                  aria-label="Your progress"
-                  value={selected.status}
-                  onchange={(e) =>
-                    updateGame(selected!.id, {
-                      status: e.currentTarget.value as Game["status"],
-                    })}
-                  ><option value="unplayed">Not started</option><option
-                    value="playing">Playing</option
-                  ><option value="completed">Completed</option><option
-                    value="on-hold">On hold</option
-                  ></select
-                ></label
-              >{#if copy?.installPath}<div class="fact install-fact">
+              {#if copy?.installPath}<div class="fact install-fact">
                   <span>Install location</span><code>{copy.installPath}</code>
                 </div>{/if}
+              <CompletionTimes game={selected} />
               <div class="local-note">
                 <Monitor size={14} />Your library stays on your PC.
               </div>
@@ -4073,12 +4073,21 @@
       >
         <div class="library-heading">
           <div>
-            <div class="page-eyebrow">YOUR COLLECTION</div>
+            <div class="page-eyebrow">
+              {homeShelfFilter
+                ? "FROM HOME"
+                : isCollectionFilter(filter)
+                  ? "COLLECTION"
+                  : ["all", "favorites", "recent", "hidden"].includes(filter)
+                    ? "YOUR LIBRARY"
+                    : "SOURCE"}
+            </div>
             <h1 bind:this={libraryTitle!} tabindex="-1">
               <span class="heading-title" {title}>{title}</span><span
                 class="heading-count">{filtered.length}</span
               >
             </h1>
+            <div class="library-subline">
             <p class="library-subtitle">
               {homeShelfFilter
                 ? homeShelves.find((s) => s.id === homeShelfFilter)?.description
@@ -4104,6 +4113,7 @@
                 onclick={() => editCollection(activeCollection)}
                 ><Settings2 size={14} />Edit collection</button
               >{/if}
+            </div>
           </div>
           <div class="library-search">
             <Search size={17} /><input
@@ -4450,6 +4460,10 @@
                   class="secondary-button"
                   onclick={() => openModal("add")}
                   ><Plus size={15} />Add game</button
+                >{/if}
+              {#if (sources as readonly string[]).includes(filter) && !(sourceCounts as { has(key: string): boolean }).has(filter) && !["manual", "emulated"].includes(filter)}<button
+                  class="primary-button"
+                  onclick={showSources}>Connect in Sources</button
                 >{/if}
               {#if games.length && hasViewFilters}<button
                   class="secondary-button"
