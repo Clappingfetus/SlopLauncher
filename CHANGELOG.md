@@ -1,15 +1,12 @@
 # Changelog
 
-## Unreleased
-
-- The startup screen now follows real loading instead of a six-second timer. It tracks the library, the covers on screen and the page settling, then opens Home. If a cover stalls, it opens after a few seconds (15 at most) and loading continues on Home.
-
 ## v0.9.70 · December 4, 2026
 
 - SlopLauncher checks GitHub for newer releases and shows **Update to vX.Y.Z** in the sidebar. Installing verifies the download, keeps one backup of your library, replaces the app and restarts it. Click the version number to check at any time. Version 0.9.69 and earlier need one manual download to get this.
 - The interface has new accent lighting, hover motion, a Slate theme and a shared page layout. Card sizes and grid spacing are unchanged.
 - Game details and Settings are reordered, and empty store views link to Sources.
 - Home, search and imports repeat less work, and screenshots retry when you reconnect.
+- The startup screen now follows real loading instead of a six-second timer. It tracks the library, the covers on screen and the page settling, then opens Home. If a cover stalls, it opens after a few seconds (15 at most) and loading continues on Home.
 
 [Compare v0.9.69 and v0.9.70](https://github.com/Clappingfetus/SlopLauncher/compare/v0.9.69...v0.9.70).
 

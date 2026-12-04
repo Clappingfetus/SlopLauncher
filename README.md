@@ -60,7 +60,7 @@ Connect accounts for owned libraries, scan supported local installations, or add
 - **Achievements.** See Steam achievement progress and link individual emulated games to RetroAchievements sets. The catalog remains visible when player progress is unavailable.
 - **Screenshots.** Browse a game's gallery from its details page. The viewer keeps its place when the gallery refreshes and supports keyboard navigation.
 
-Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order. On a fresh desktop launch, Home prepares cached artwork behind the animated SlopLauncher mark and its six-second progress display.
+Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order. On a fresh desktop launch, Home prepares cached artwork behind the animated SlopLauncher mark, with a progress display that follows real loading.
 
 Library filters include sources and tags. Select multiple games with the selection controls, Ctrl-click, or Shift-click to update favorites, hidden status, collections, or banish them together. Banished games stay blocked from imports and scans. Restore them from **Settings → Banished games** to fetch fresh metadata and artwork. Installed game files and personal notes are kept.
 
@@ -72,7 +72,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ![Desktop startup with the glowing S outline and percentage above the progress bar](docs/media/startup.png)
 
-*Desktop startup with the animated S outline and elapsed-time progress.*
+*Desktop startup with the animated S outline and loading progress.*
 
 ![SlopLauncher Library with fictional games and sample cover illustrations](docs/media/library.png)
 
@@ -138,6 +138,7 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 - The interface has new accent lighting, hover motion, a Slate theme and a shared page layout, with the same compact cards and spacing.
 - Game details and Settings are reordered, and empty store views link to Sources.
 - Home, search and imports repeat less work, and screenshots retry when you reconnect.
+- The startup screen follows real loading instead of a fixed timer.
 
 Read the [v0.9.70 changelog](CHANGELOG.md) for the complete release notes.
 
