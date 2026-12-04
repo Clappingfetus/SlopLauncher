@@ -629,6 +629,7 @@ fn store_library(library: &Library, db: &mut Connection) -> Result<(), String> {
     }
     let tx = db.transaction().map_err(err)?;
     tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS incoming_ids(id TEXT PRIMARY KEY); DELETE FROM incoming_ids;").map_err(err)?;
+    let has_banished = banishment::has_banished(&tx).map_err(err)?;
     for original in &library.games {
         let mut merged = original.clone();
         let existing_raw = tx
@@ -642,7 +643,7 @@ fn store_library(library: &Library, db: &mut Connection) -> Result<(), String> {
             }
         }
         let g = &merged;
-        if banishment::blocked(&tx, g) {
+        if has_banished && banishment::matches_banished(&tx, g) {
             continue;
         }
         if g.tags.len() > 64

@@ -89,7 +89,7 @@
   } from "./lib/banishment";
   import GameMenu from "./components/GameMenu.svelte";
   import ArtworkPicker from "./components/ArtworkPicker.svelte";
-  import ScreenshotThumbnail from "./components/ScreenshotThumbnail.svelte";
+  import ScreenshotImage from "./components/ScreenshotImage.svelte";
   import { artworkCatalogState } from "./lib/backend";
   import EnrichmentStatus from "./components/EnrichmentStatus.svelte";
   import Achievements from "./components/Achievements.svelte";
@@ -291,7 +291,6 @@
     formError = $state("");
   let screenshotIndex = $state(0);
   let viewedScreenshot = $state("");
-  let screenshotLoadFailed = $state(false);
   let screenshotOpener: { index: number; image: string } | undefined;
   let toastTimer: ReturnType<typeof setTimeout>;
   type ProviderMatchKey = Exclude<keyof NonNullable<Game["providerIds"]>, "pcgwTitle">;
@@ -2277,12 +2276,10 @@
   });
   function selectScreenshot(index: number) {
     const image = screenshotList[index];
-    if (viewedScreenshot !== image) screenshotLoadFailed = false;
     screenshotIndex = index;
     viewedScreenshot = image;
   }
   function openScreenshot(index: number) {
-    screenshotLoadFailed = false;
     selectScreenshot(index);
     screenshotOpener = { index, image: viewedScreenshot };
     openModal("screenshot");
@@ -3920,9 +3917,9 @@
                         aria-describedby={`screenshot-thumbnail-error-${i}`}
                         onclick={() => openScreenshot(i)}
                         >{#key image}
-                          <ScreenshotThumbnail
+                          <ScreenshotImage
                             src={image}
-                            errorId={`screenshot-thumbnail-error-${i}`}
+                            thumbnailErrorId={`screenshot-thumbnail-error-${i}`}
                           />
                         {/key}</button
                       >{/each}
@@ -5045,26 +5042,14 @@
             aria-label="Previous screenshot"
             onclick={() => stepScreenshot(-1)}><ChevronLeft size={20} /></button
           >{/if}
-        {#if !screenshotLoadFailed}
-          {@const image = screenshotList[screenshotIndex]}
-          {#key image}
-            <img
-              class="full-screenshot"
-              src={image}
-              alt={selected
-                ? `${selected.title} screenshot ${screenshotIndex + 1}`
-                : "Game screenshot"}
-              onerror={() => {
-                if (image === viewedScreenshot) screenshotLoadFailed = true;
-              }}
-            />
-          {/key}
-        {/if}
-        <div role="status">
-          {#if screenshotLoadFailed}
-            <p class="screenshot-load-error">Screenshot couldn’t load.</p>
-          {/if}
-        </div>
+        {#key viewedScreenshot}
+          <ScreenshotImage
+            src={viewedScreenshot}
+            alt={selected
+              ? `${selected.title} screenshot ${screenshotIndex + 1}`
+              : "Game screenshot"}
+          />
+        {/key}
         {#if screenshotList.length > 1}<button
             class="screenshot-nav next"
             aria-label="Next screenshot"

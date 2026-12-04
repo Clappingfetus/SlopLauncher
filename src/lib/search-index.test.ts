@@ -2,6 +2,22 @@ import { expect, it } from "vitest";
 import { demoGames } from "./demo";
 import { narrowGameSearch, searchIndex, searchWords } from "./search-index";
 
+it("keeps free-text and exact-tag searches consistent across in-place game edits", () => {
+  const game = { ...demoGames()[0], title: "Pokémon Dash", tags: ["Co-op"], genres: ["Racing"] };
+  const original = searchIndex(game);
+  expect(original.tags.has("co-op")).toBe(true);
+  game.title = "Pokémon Harbor";
+  game.tags[0] = "Exploration";
+  game.genres.push("Adventure");
+
+  const updated = searchIndex(game);
+  expect(updated.text).toBe("pokemon harbor exploration racing adventure");
+  expect(original.text).toBe("pokemon dash co op racing");
+  game.tags.splice(0, 1);
+  expect(updated.tags).toEqual(new Set(["exploration", "racing", "adventure"]));
+  expect(searchIndex(game).tags).toEqual(new Set(["racing", "adventure"]));
+});
+
 it("keeps match order across narrowing, backspacing, and changing terms", () => {
   const example = demoGames()[0];
   const games = [

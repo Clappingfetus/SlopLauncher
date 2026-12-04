@@ -73,12 +73,9 @@ pub fn list(db: &Connection) -> Result<Vec<BanishedGame>, String> {
         .collect()
 }
 fn key_blocked(db: &Connection, key: &str) -> bool {
-    db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM banished_keys WHERE key=?1)",
-        [key],
-        |r| r.get::<_, bool>(0),
-    )
-    .unwrap_or(true)
+    db.prepare_cached("SELECT EXISTS(SELECT 1 FROM banished_keys WHERE key=?1)")
+        .and_then(|mut query| query.query_row([key], |r| r.get(0)))
+        .unwrap_or(true)
 }
 fn matches(game: &Game, blocked: &[String]) -> bool {
     let keys = keys(game);
@@ -95,15 +92,17 @@ fn matches(game: &Game, blocked: &[String]) -> bool {
             .iter()
             .any(|k| k.starts_with("title:") && blocked.contains(k))
 }
+pub fn has_banished(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM banished_games)", [], |r| r.get(0))
+}
 pub fn blocked(db: &Connection, game: &Game) -> bool {
-    if !db
-        .query_row("SELECT EXISTS(SELECT 1 FROM banished_games)", [], |r| {
-            r.get::<_, bool>(0)
-        })
-        .unwrap_or(true)
-    {
-        return false;
+    match has_banished(db) {
+        Ok(true) => matches_banished(db, game),
+        Ok(false) => false,
+        Err(_) => true,
     }
+}
+pub fn matches_banished(db: &Connection, game: &Game) -> bool {
     let keys = keys(game);
     if keys
         .iter()
@@ -127,13 +126,10 @@ pub fn artwork_blocked(db: &Connection, url: &str) -> bool {
     .unwrap_or(true)
 }
 pub fn catalog_blocked(db: &Connection, source: &str, id: &str, data: &serde_json::Value) -> bool {
-    if !db
-        .query_row("SELECT EXISTS(SELECT 1 FROM banished_games)", [], |r| {
-            r.get::<_, bool>(0)
-        })
-        .unwrap_or(true)
-    {
-        return false;
+    match has_banished(db) {
+        Ok(false) => return false,
+        Err(_) => return true,
+        Ok(true) => {}
     }
     fn contains(db: &Connection, value: &serde_json::Value) -> bool {
         match value {
@@ -148,9 +144,14 @@ pub fn catalog_blocked(db: &Connection, source: &str, id: &str, data: &serde_jso
 // Import boundaries learn new store IDs from an already blacklisted match.
 // Only launch identities are retained; incoming metadata is discarded.
 pub fn filter_discovered(db: &Connection, games: Vec<Game>) -> Result<Vec<Game>, String> {
+    // The caller holds the library connection throughout this import. Learned
+    // copy IDs still take effect immediately for later games in the same batch.
+    if games.is_empty() || !has_banished(db).map_err(|e| e.to_string())? {
+        return Ok(games);
+    }
     let mut allowed = Vec::new();
     for game in games {
-        if !blocked(db, &game) {
+        if !matches_banished(db, &game) {
             allowed.push(game);
             continue;
         }
@@ -574,11 +575,12 @@ mod tests {
         assert!(blocked(&db, &renamed));
         let late = game("late", "same—game", "epic", "late-copy");
         assert!(blocked(&db, &late));
-        assert!(filter_discovered(&db, vec![late.clone()])
+        let mut renamed_late = late.clone();
+        renamed_late.id = "late-renamed".into();
+        renamed_late.title = "Store rebrand".into();
+        assert!(filter_discovered(&db, vec![late.clone(), renamed_late.clone()])
             .unwrap()
             .is_empty());
-        let mut renamed_late = late.clone();
-        renamed_late.title = "Store rebrand".into();
         assert!(blocked(&db, &renamed_late));
         assert!(catalog_blocked(
             &db,
@@ -604,6 +606,26 @@ mod tests {
         assert!(!blocked(&db, &a));
         assert!(!artwork_blocked(&db, private));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn unreadable_banish_list_aborts_imports_and_preserves_the_saved_library() {
+        let mut db = crate::db_open(Path::new(":memory:")).unwrap();
+        let saved = game("saved", "Keep", "manual", "original");
+        crate::store_library(&Library {
+            games: vec![saved.clone()],
+            settings: Default::default(),
+        }, &mut db).unwrap();
+        db.execute_batch("DROP TABLE banished_games").unwrap();
+        let incoming = game("new", "New", "manual", "late");
+        assert!(filter_discovered(&db, vec![incoming.clone()]).is_err());
+        assert!(crate::store_library(&Library {
+            games: vec![incoming],
+            settings: Default::default(),
+        }, &mut db).is_err());
+        let games = read_library(&db).unwrap().games;
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, saved.id);
+        assert_eq!(games[0].notes, saved.notes);
     }
     #[test]
     fn cleanup_waits_for_existing_cache_writers() {

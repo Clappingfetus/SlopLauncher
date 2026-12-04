@@ -16,21 +16,27 @@ const ascendingRank = (a: RankedGame, b: RankedGame) =>
   a.rank - b.rank || byTitle(a.game, b.game);
 
 export function createHomeShelfBuilder() {
-  // Identity validation is reusable for an immutable game snapshot.
   const hoursByGame = new WeakMap<Game, number>();
+  const readHours = (game: Game) => {
+    const cached = hoursByGame.get(game);
+    if (cached !== undefined) return cached;
+    const hours = mainExtraHours(game) ?? 0;
+    hoursByGame.set(game, hours);
+    return hours;
+  };
+  let ranked: ReturnType<typeof rankHomeGames> | undefined;
   return (
     games: Game[],
     collections: GameCollection[],
     now = Date.now(),
     collectionGames?: Map<string, Game[]>,
-  ) =>
-    buildHomeShelves(games, collections, now, collectionGames, (game) => {
-      const cached = hoursByGame.get(game);
-      if (cached !== undefined) return cached;
-      const hours = mainExtraHours(game) ?? 0;
-      hoursByGame.set(game, hours);
-      return hours;
-    });
+  ) => {
+    // The library replaces its game array on edits. With the same snapshot,
+    // only a future play or release crossing the clock changes a ranked row.
+    if (!ranked || ranked.games !== games || now < ranked.from || now >= ranked.until)
+      ranked = rankHomeGames(games, now, readHours);
+    return [...ranked.shelves, ...collectionShelves(games, collections, collectionGames)];
+  };
 }
 
 export function homeCollectionMembers(games: Game[], collections: GameCollection[]) {
@@ -87,16 +93,26 @@ export function buildHomeShelves(
   collectionGames?: Map<string, Game[]>,
   readHours = mainExtraHours,
 ): HomeShelf[] {
+  return [
+    ...rankHomeGames(games, now, readHours).shelves,
+    ...collectionShelves(games, collections, collectionGames),
+  ];
+}
+
+function rankHomeGames(games: Game[], now: number, readHours: typeof mainExtraHours) {
   const plays: RankedGame[] = [],
     releases: RankedGame[] = [],
     shortTimes: RankedGame[] = [],
     longTimes: RankedGame[] = [];
+  let until = Infinity;
   for (const g of games) {
     const playedAt = recentSortAt(g);
     if (playedAt && playedAt <= now) plays.push({ game: g, rank: playedAt });
+    else if (playedAt && playedAt > now) until = Math.min(until, playedAt);
     const release = releaseSpan(g)?.[0];
     if (release && release > 0 && release <= now)
       releases.push({ game: g, rank: release });
+    else if (release && release > 0 && release > now) until = Math.min(until, release);
     const hours = g.enrichment?.hltb?.data?.extraHours ? readHours(g) : undefined;
     if (hours && hours > 0 && hours <= 10)
       shortTimes.push({ game: g, rank: hours });
@@ -110,7 +126,7 @@ export function buildHomeShelves(
   const released = releases.sort(descendingRank).map(({ game }) => game);
   const short = shortTimes.sort(ascendingRank).map(({ game }) => game);
   const long = longTimes.sort(descendingRank).map(({ game }) => game);
-  return [
+  const shelves: HomeShelf[] = [
     {
       id: "activity",
       title: "Recent Activity",
@@ -147,20 +163,28 @@ export function buildHomeShelves(
       description: "Main + Extras · 30 hours or more",
       games: long,
     },
-    ...collections.map((c) => {
-      let list = collectionGames?.get(c.id);
-      if (!list) {
-        const ids = new Set(c.gameIds);
-        list = games.filter((g) => ids.has(g.id));
-      }
-      return {
-        id: `collection:${c.id}`,
-        title: c.name,
-        description: c.rule ? "Automatic collection" : "Your collection",
-        games: list,
-      };
-    }),
   ];
+  return { games, from: now, until, shelves };
+}
+
+function collectionShelves(
+  games: Game[],
+  collections: GameCollection[],
+  collectionGames?: Map<string, Game[]>,
+): HomeShelf[] {
+  return collections.map((c) => {
+    let list = collectionGames?.get(c.id);
+    if (!list) {
+      const ids = new Set(c.gameIds);
+      list = games.filter((g) => ids.has(g.id));
+    }
+    return {
+      id: `collection:${c.id}`,
+      title: c.name,
+      description: c.rule ? "Automatic collection" : "Your collection",
+      games: list,
+    };
+  });
 }
 // Reconcile every render: newly created collections appear without a migration,
 // removed rows disappear, and surviving rows keep the user's saved order.

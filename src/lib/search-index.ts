@@ -61,16 +61,31 @@ export function narrowGameSearch(entries: { game: Game; text: string }[]) {
   };
 }
 
-const cache = new WeakMap<
-  Game,
-  {
-    title: string;
-    sourceTags: string[];
-    genres: string[];
-    text: string;
-    tags: Set<string>;
+class GameSearchIndex {
+  readonly title: string;
+  readonly sourceTags: string[];
+  readonly genres: string[];
+  private normalizedText?: string;
+  private exactTags?: Set<string>;
+
+  constructor(game: Game) {
+    this.title = game.title;
+    this.sourceTags = [...(game.tags ?? [])];
+    this.genres = [...game.genres];
   }
->();
+
+  // Free-text search and exact-tag filters use different normalization rules.
+  // Build each representation only when the current view actually reads it.
+  get text() {
+    return this.normalizedText ??= searchText([this.title, ...this.sourceTags, ...this.genres].join(" "));
+  }
+
+  get tags() {
+    return this.exactTags ??= new Set([...this.sourceTags, ...this.genres].map(tagKey));
+  }
+}
+
+const cache = new WeakMap<Game, GameSearchIndex>();
 const same = (a: string[], b: string[]) =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 export function searchIndex(game: Game) {
@@ -84,14 +99,7 @@ export function searchIndex(game: Game) {
     same(old.genres, game.genres)
   )
     return old;
-  const tags = [...sourceTags, ...game.genres];
-  const next = {
-    title: game.title,
-    sourceTags: [...sourceTags],
-    genres: [...game.genres],
-    text: searchText([game.title, ...tags].join(" ")),
-    tags: new Set(tags.map(tagKey)),
-  };
+  const next = new GameSearchIndex(game);
   cache.set(game, next);
   return next;
 }

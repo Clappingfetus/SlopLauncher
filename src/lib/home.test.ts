@@ -171,6 +171,27 @@ it("keeps the activity shelf mixed when the latest additions were already played
   ).toEqual(["played-0", "played-1", "played-2", "new-unplayed"]);
 });
 
+it("reuses ranked Home rows on clock and collection updates until a play or release becomes eligible", () => {
+  const build = createHomeShelfBuilder();
+  const released = game("release", 0, 1, undefined, now + 20);
+  const played = game("play", now + 10);
+  const games = [released, played];
+  const first = build(games, [], now);
+  const groups = [{ id: "new", name: "New", gameIds: [played.id] }];
+  const withCollection = build(games, groups, now + 9);
+  for (const [index, row] of first.entries())
+    expect(withCollection[index]).toBe(row);
+  expect(withCollection.at(-1)?.games).toEqual([played]);
+  expect(build(games, [], now + 10)[1].games).toEqual([played]);
+  expect(build(games, [], now + 19)[3].games).toEqual([]);
+  expect(build(games, [], now + 20)[3].games).toEqual([released]);
+  const rewind = build(games, [], now);
+  expect(rewind[1].games).toEqual([]);
+  expect(rewind[3].games).toEqual([]);
+  const late = game("late", now);
+  expect(build([late], [], now)[2].games).toEqual([late]);
+});
+
 it("skips repeated plays and additions without consuming a slot", () => {
   const [a, b, c, d, e, f] = ["a", "b", "c", "d", "e", "f"].map((id) => game(id));
   expect(recentActivity([a, a, b, c, d], [d, e, e, f])).toEqual([
