@@ -1,13 +1,13 @@
 # Set up SlopLauncher
 
-1. Open the Windows x64 executable from the [v0.9.68 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.68), or follow the [build instructions](../README.md#getting-started). The desktop app requires Microsoft Edge WebView2 Runtime.
+1. Open the Windows x64 executable from the [v0.9.69 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.69), or follow the [build instructions](../README.md#getting-started). The desktop app requires Microsoft Edge WebView2 Runtime.
 2. Open **Sources**, or launch the skippable **Setup wizard** from Sources or Settings.
 3. Connect the stores you use in the desktop app. Follow each source's in-app instructions. Steam requires your own API key and SteamID64, and itch.io accepts your personal API key. Other sources have their own account authorization flows.
 4. Add installation folders as needed. Each source supports more than one folder. In Sources, **Scan installed games** finds local installations and **Sync library** imports owned games for a connected store.
 5. In **Settings**, optionally connect IGDB, SteamGridDB, or RetroAchievements using your own provider credentials. For ScreenScraper, open **Setup wizard** from Settings or Sources.
 6. Add manual or emulated games with **Add game**. For emulated games, use **Settings → Emulators → Add profile** first and provide your own emulator executable, game files, and RetroArch core where required.
 
-A fresh desktop launch shows the SlopLauncher mark and an elapsed-time percentage over ten seconds while the library and cached covers load. If the library takes longer, Home shows the loading status. If it cannot open the saved library, select **Retry opening library**.
+A fresh desktop launch shows the SlopLauncher mark and a progress bar that reaches 50% at three seconds and 100% at six seconds while the library and cached covers load. If the library takes longer, Home shows the loading status. If it cannot open the saved library, select **Retry opening library**.
 
 ## Make the library yours
 

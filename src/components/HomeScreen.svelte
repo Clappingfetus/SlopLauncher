@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import {
     GripVertical,
     ArrowUp,
@@ -66,6 +67,30 @@
     shelves.find((s) => s.id === "added")?.games.length ?? 0,
   );
   let announcement = $state("");
+  const near = new SvelteMap<string, boolean>();
+  let shelfObserver: IntersectionObserver | undefined;
+  let focusedShelf = $state("");
+  let pageBox = $state<ResizeObserverSize[]>();
+  function observeShelf(section: HTMLElement, id: string) {
+    shelfObserver ??= new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const row = entry.target as HTMLElement;
+          if (row.isConnected) near.set(row.dataset.homeShelf!, entry.isIntersecting);
+        }
+      },
+      { root: section.parentElement, rootMargin: "350px 0px" },
+    );
+    shelfObserver.observe(section);
+    return {
+      destroy() {
+        shelfObserver?.unobserve(section);
+        near.delete(id);
+        if (focusedShelf === id) focusedShelf = "";
+      },
+    };
+  }
+  onDestroy(() => shelfObserver?.disconnect());
   function move(moving: string, target: string, below: boolean, control?: HTMLButtonElement) {
     if (moving === target) return;
     const next = moveHomeRow(
@@ -108,6 +133,7 @@
   class="home-page"
   aria-label="Home"
   bind:this={page}
+  bind:contentBoxSize={pageBox}
   onscroll={(event) => onscroll?.(event.currentTarget.scrollTop)}
 >
   <div class="home-heading">
@@ -163,6 +189,11 @@
         class:drop-before={over === shelf.id && !after && dragging !== shelf.id}
         class:drop-after={over === shelf.id && after && dragging !== shelf.id}
         data-home-shelf={shelf.id}
+        use:observeShelf={shelf.id}
+        onfocusin={() => (focusedShelf = shelf.id)}
+        onfocusout={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedShelf = "";
+        }}
         aria-label={shelf.title}
         ondragover={(event) => {
           if (!dragging || !event.dataTransfer?.types.includes(HOME_ROW_DRAG))
@@ -239,10 +270,10 @@
             >
           </div>
         </div>
-        {#if shelf.games.length}<HomeShelf
+        {#if shelf.games.length && ((near.get(shelf.id) ?? index < 2) || focusedShelf === shelf.id)}<HomeShelf
             games={shelf.games}
             {cardWidth}
-            active={index < 2}
+            width={pageBox?.[0]?.inlineSize ?? 900}
             {draggable}
             {onopen}
             {onfavorite}
@@ -253,6 +284,13 @@
             initialScroll={scrolls.get(shelf.id) ?? 0}
             onscroll={(value) => scrolls.set(shelf.id, value)}
           />
+        {:else if shelf.games.length}
+          <!-- Reserve the same scrollable width and height, including a scrollbar
+               when present, so jumping and restoring deep rows keep their position. -->
+          <div class="deferred-track" inert>
+            <div style:width={`${shelf.games.length * (cardWidth + 16) - 16}px`}
+              style:height={`${cardWidth * 1.5 + 52}px`}></div>
+          </div>
         {:else}<div class="shelf-empty">
             {shelf.id === "played"
               ? "Play a game to start this shelf."
@@ -328,6 +366,12 @@
     scroll-margin-top: 12px;
     margin-bottom: 26px;
     border-radius: 8px;
+  }
+  .deferred-track {
+    overflow: auto hidden;
+    padding: 4px 3px 8px;
+    scrollbar-width: thin;
+    pointer-events: none;
   }
   .row-dragging {
     opacity: 0.38;

@@ -56,11 +56,13 @@ export class ArtworkCatalog {
   private fallbacks = new Map<string, string[]>();
   private sources = new Map<string, string>();
   private unchecked = new Set<string>();
+  private unprepared = new Set<string>();
   private retries = new Map<string, number>();
   private lookingUp = false;
   private active = new Set<string>();
   private versions = new Map<string, number>();
   private nextVersion = 0;
+  private idleTimer?: ReturnType<typeof setTimeout>;
   private restoring = false;
   constructor(
     private options: {
@@ -116,7 +118,10 @@ export class ArtworkCatalog {
         fallbacks.get(url),
       );
       if (added || changed) mutated = true;
-      if (added) this.unchecked.add(url);
+      if (added) {
+        this.unchecked.add(url);
+        this.unprepared.add(url);
+      }
       if (added || changed) this.versions.set(url, ++this.nextVersion);
       if (changed) {
         this.retries.delete(url);
@@ -125,6 +130,7 @@ export class ArtworkCatalog {
           this.paths.delete(url);
           this.sources.delete(url);
           this.unchecked.add(url);
+          this.unprepared.add(url);
         }
         if (this.urls.has(url)) this.record(url);
       }
@@ -136,6 +142,7 @@ export class ArtworkCatalog {
         this.paths.delete(url);
         this.sources.delete(url);
         this.unchecked.delete(url);
+        this.unprepared.delete(url);
         this.retries.delete(url);
         this.versions.delete(url);
         this.record(url);
@@ -163,6 +170,7 @@ export class ArtworkCatalog {
       this.sources.get(url) !== source ||
       this.retries.has(url);
     this.paths.set(url, path);
+    this.unprepared.delete(url);
     this.sources.set(url, source);
     this.unchecked.delete(url);
     this.retries.delete(url);
@@ -170,7 +178,10 @@ export class ArtworkCatalog {
     return true;
   }
   invalidate(url: string) {
-    if (this.urls.has(url)) this.versions.set(url, ++this.nextVersion);
+    if (this.urls.has(url)) {
+      this.versions.set(url, ++this.nextVersion);
+      this.unprepared.add(url);
+    }
     this.paths.delete(url);
     this.sources.delete(url);
     this.retries.delete(url);
@@ -249,6 +260,18 @@ export class ArtworkCatalog {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
+  // A successful local or remote preparation can finish well before the next
+  // maintenance tick. During idle time, start another after a short yield.
+  // Browsing and failures fall back to the normal paced background tick.
+  async maintain() {
+    const prepared = await this.step();
+    if (!prepared || !this.unprepared.size || this.idleTimer !== undefined ||
+        this.options.foregroundBusy()) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      if (!this.options.foregroundBusy()) void this.maintain();
+    }, 50);
+  }
   async step() {
     if (this.lookingUp || !this.urls.size) return;
     const batch = firstBatch(this.unchecked);
@@ -273,9 +296,8 @@ export class ArtworkCatalog {
     const limit = this.options.foregroundBusy() ? 1 : 2;
     if (this.active.size >= limit) return;
     let url: string | undefined;
-    for (const candidate of this.urls) {
+    for (const candidate of this.unprepared) {
       if (
-        !this.paths.has(candidate) &&
         !this.active.has(candidate) &&
         (this.retries.get(candidate) ?? 0) <= now
       ) {
@@ -299,7 +321,7 @@ export class ArtworkCatalog {
           const path = await this.options.prepare(candidate);
           if (this.versions.get(url) !== version) return;
           if (!this.paths.has(url)) this.remember(url, path, candidate);
-          return;
+          return true;
         } catch {
           if (this.paths.has(url)) return;
         }

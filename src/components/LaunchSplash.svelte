@@ -16,7 +16,7 @@
     const started = performance.now();
     const animation = fill.animate(
       [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
-      { duration: 10_000, fill: "forwards" },
+      { duration: 6_000, fill: "forwards" },
     );
     // Anchor the document-timeline animation before the browser's first paint.
     animation.startTime = started;

@@ -59,12 +59,12 @@
   let key = $derived(`${url ?? ""}\0${thumbnail}`);
   let failed = $derived(failure === key);
   let display = $derived.by(() => {
+    if (!url) return "";
+    if (resolved.key === key) return resolved.src;
+    // A mounted, decoded image already has its source. Only a waiting card
+    // needs to recheck the persistent index as other thumbnails arrive.
     void $artworkCatalogState;
-    return url
-      ? resolved.key === key
-        ? resolved.src
-        : peekArtwork(url, thumbnail)
-      : "";
+    return peekArtwork(url, thumbnail);
   });
   $effect(() => {
     void reconnect;

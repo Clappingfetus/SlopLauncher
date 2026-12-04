@@ -90,12 +90,14 @@ export function resourceLinks(game: Game, revision = 0) {
   };
 }
 export function gameTags(game: Game, revision = 0): string[] {
-  const imported = game.metadataLocked
-    ? []
-    : providerIds.flatMap((provider) => {
-        const data = currentResult(game, provider, revision)?.data;
-        return [...(data?.tags ?? []), ...(data?.genres ?? [])];
-      });
+  if (game.metadataLocked || !game.enrichment) return mergeTags(game.genres, game.tags);
+  const imported: string[] = [];
+  for (const provider of providerIds) {
+    const candidate = game.enrichment[provider]?.data;
+    if (!candidate?.tags?.length && !candidate?.genres?.length) continue;
+    const data = currentResult(game, provider, revision)?.data;
+    if (data) imported.push(...(data.tags ?? []), ...(data.genres ?? []));
+  }
   return mergeTags(game.genres, game.tags, imported);
 }
 export function presentGame(game: Game, revision = 0): Game {
@@ -224,7 +226,7 @@ interface QueueOptions {
   revisionFor?: (provider: ProviderId) => number;
   getGames: () => Game[];
   getGame?: (id: string) => Game | undefined;
-  policy?: () => string;
+  policy?: (game: Game) => string;
   perProviderConcurrency?: number;
   fetch: (game: Game, provider: ProviderId) => Promise<ProviderResult>;
   apply: (id: string, provider: ProviderId, value: EnrichmentRecord) => void;
@@ -342,7 +344,7 @@ export class EnrichmentQueue {
       this.options.onIdle?.();
   }
   private refresh(game: Game, time: number) {
-    const policy = this.options.policy?.();
+    const policy = this.options.policy?.(game);
     const previous = this.known.get(game.id);
     if (
       policy !== undefined &&

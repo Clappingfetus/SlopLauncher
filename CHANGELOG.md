@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.9.69 · December 3, 2026
+
+- The startup screen now lasts six seconds. The bar and percentage follow the same clock, reach halfway at three seconds, and finish before Home appears. A library that needs more time continues loading on Home.
+- Home renders shelves as they approach the screen. Visible covers get priority, and SlopLauncher prepares more thumbnails while it is idle.
+- Large libraries open with less work. SlopLauncher sends saved games from SQLite to the interface in one pass and reuses background metadata checks when you switch between games.
+- When duplicate copies are grouped, store and installation filters now show a matching copy in the Library and game details. Your saved preferred copy still applies when you clear those filters.
+
+[Compare v0.9.68 and v0.9.69](https://github.com/Clappingfetus/SlopLauncher/compare/v0.9.68...v0.9.69).
+
 ## v0.9.68 · November 28, 2026
 
 ### Startup and Home

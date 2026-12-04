@@ -357,8 +357,7 @@ const artworkCatalog: ArtworkCatalog = new ArtworkCatalog({
     ),
   prepare: async (url) =>
     coverPath(await invoke<string>("cached_artwork", { url, thumbnail: 256 })),
-  foregroundBusy: () =>
-    artworkLoader.stats().active > 0 || artworkLoader.stats().queued > 0,
+  foregroundBusy: () => artworkLoader.busy,
   changed: () => {
     const stats = artworkCatalog.stats();
     artworkCatalogState.set(stats);
@@ -442,7 +441,7 @@ export const invalidatePreparedArtwork = (url: string) =>
   artworkCatalog.invalidate(url);
 if (desktop)
   setInterval(() => {
-    if (catalogInitialized) void artworkCatalog.step();
+    if (catalogInitialized) void artworkCatalog.maintain();
   }, 250);
 export const peekArtwork = (url: string, thumbnail = 0) =>
   artworkLoader.peek(url, thumbnail) ??

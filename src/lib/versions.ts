@@ -340,9 +340,13 @@ export function versionLibrary(
     const hit = decorated.get(game);
     if (hit) return hit;
     const key = root(game.id);
+    const all = members(game.id);
+    if (all.length === 1 && all[0] === game && !game.storeMetadata?.length &&
+        !game.enrichment?.steam?.data && !game.enrichment?.stores?.data &&
+        !game.enrichment?.steamgriddb?.data && !game.enrichment?.igdb?.data)
+      return game;
     let assets = groupArtwork.get(key);
     if (!assets) {
-      const all = members(game.id);
       assets = {
         cover: preferredArtwork(all, "cover", revision),
         hero: preferredArtwork(all, "hero", revision),
@@ -378,14 +382,16 @@ export function versionLibrary(
     }
     return list;
   };
-  function choose(candidates: Game[]): Game {
+  function choose(candidates: Game[], matchesCopy?: (copy: Copy) => boolean): Game {
     if (candidates.length === 1 && candidates[0].copies.length <= 1)
       return candidates[0];
     const allowed = new Set(candidates.map((g) => g.id)),
       all = members(candidates[0].id),
-      options = candidates.flatMap((game) =>
-        game.copies.map((copy) => ({ game, copy })),
-      );
+      options = candidates.flatMap((game) => {
+        const copies = matchesCopy ? game.copies.filter(matchesCopy) : game.copies;
+        return copies.map((copy) => ({ game, copy }));
+      });
+    if (!options.length && matchesCopy) return choose(candidates);
     const prefs = all
       .map((g) => settings.versionPreferences?.[g.id])
       .filter((p) => !!p && allowed.has(p.gameId))
@@ -421,7 +427,7 @@ export function versionLibrary(
       ? chosen.game
       : { ...chosen.game, preferredCopy: chosen.copy.id };
   }
-  function collapse(list: Game[]): Game[] {
+  function collapse(list: Game[], matchesCopy?: (copy: Copy) => boolean): Game[] {
     if (!settings.hideDuplicateGames) return list;
     const buckets = new Map<string, Game | Game[]>();
     for (const game of list) {
@@ -432,8 +438,8 @@ export function versionLibrary(
     }
     const collapsed: Game[] = [];
     for (const bucket of buckets.values()) {
-      if (Array.isArray(bucket)) collapsed.push(choose(bucket));
-      else collapsed.push(bucket.copies.length <= 1 ? bucket : choose([bucket]));
+      if (Array.isArray(bucket)) collapsed.push(choose(bucket, matchesCopy));
+      else collapsed.push(bucket.copies.length <= 1 ? bucket : choose([bucket], matchesCopy));
     }
     return collapsed;
   }
@@ -444,13 +450,21 @@ export function versionLibrary(
     const hit = presentations.get(game);
     if (hit) return hit;
     const key = root(game.id);
+    // Details and rating sorting resolve a single game's own data on demand.
+    // Only duplicate groups need summaries assembled from other records.
+    const all = members(game.id);
+    if (all.length === 1 && all[0] === game && !game.reviewSummary && !game.activitySummary) {
+      const shown = withArtwork(game);
+      presentations.set(game, shown);
+      return shown;
+    }
     let rows = reviewGroups.get(key);
     if (!rows) {
-      rows = ratingRows(members(game.id));
+      rows = ratingRows(all);
       reviewGroups.set(key, rows);
     }
     if (!activityGroups.has(key))
-      activityGroups.set(key, summarizeActivity(members(game.id)));
+      activityGroups.set(key, summarizeActivity(all));
     const activitySummary = activityGroups.get(key);
     const artwork = withArtwork(game);
     const previous = reviewPresentationCache.get(game);

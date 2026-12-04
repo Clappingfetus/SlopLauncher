@@ -548,6 +548,31 @@ describe("release date precision for grouping", () => {
 });
 
 describe("incremental background scheduling", () => {
+  it("rechecks only games whose details eligibility or record changed", () => {
+    const initial = Array.from({ length: 100 }, (_, i) => fixture(String(i), `Game ${i}`));
+    let games = initial;
+    let selected = "";
+    const checked = new Set<string>();
+    const queue = new EnrichmentQueue({
+      getGames: () => games,
+      policy: (game) => game.id === selected ? "details" : "background",
+      enabled: (_provider, game) => { checked.add(game.id); return false; },
+      fetch: () => Promise.resolve(success(1)),
+      apply: () => {},
+    });
+    queue.reconcile(games);
+    checked.clear();
+    selected = "7";
+    queue.reconcile(games);
+    expect([...checked]).toEqual(["7"]);
+    checked.clear();
+    selected = "18";
+    games = [...games.map((game, i) => i === 42 ? {...game, title:"Renamed"} : game),
+      fixture("late", "Later arrival")];
+    queue.reconcile(games.filter((game) => game.id !== "22"));
+    expect([...checked]).toEqual(["7", "18", "42", "late"]);
+    queue.clear();
+  });
   it("rechecks the completed game without scanning all other games", async () => {
     let games = Array.from({ length: 1000 }, (_, i) =>
       fixture(String(i), `Game ${i}`),

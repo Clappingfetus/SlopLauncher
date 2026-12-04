@@ -1,6 +1,37 @@
 import { describe, it, expect, vi } from "vitest";
 import { ArtworkCatalog, libraryCoverTargets } from "./artwork-catalog";
 describe("persistent library thumbnail index", () => {
+  it("uses idle time to prepare more covers and yields to foreground work and provider failures", async () => {
+    vi.useFakeTimers();
+    try {
+      let busy = false;
+      const prepare = vi.fn(async (url: string) => {
+        if (url === "offline") throw Error("offline");
+        return url;
+      });
+      const catalog = new ArtworkCatalog({
+        lookup: async () => [], prepare, changed: () => {},
+        foregroundBusy: () => busy,
+      });
+      catalog.reconcile(["a", "b", "offline", "last"]);
+      await catalog.prime(["a", "b", "offline", "last"]);
+      await catalog.maintain();
+      busy = true;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(prepare.mock.calls.flat()).toEqual(["a"]);
+      busy = false;
+      await catalog.maintain();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(prepare.mock.calls.flat()).toEqual(["a", "b", "offline"]);
+      expect(catalog.stats()).toMatchObject({ prepared: 2, retrying: 1, pending: 1 });
+      await catalog.maintain();
+      catalog.reconcile([]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(prepare).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("indexes a massive library in bounded batches without decoding or downloading prepared covers", async () => {
     const lookup = vi.fn(async (urls: string[]) =>
       urls.map((url) => [url, `disk:${url}`] as [string, string]),

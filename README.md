@@ -60,7 +60,7 @@ Connect accounts for owned libraries, scan supported local installations, or add
 - **Achievements.** See Steam achievement progress and link individual emulated games to RetroAchievements sets. The catalog remains visible when player progress is unavailable.
 - **Screenshots.** Browse a game's gallery from its details page. The viewer keeps its place when the gallery refreshes and supports keyboard navigation.
 
-Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order. On a fresh desktop launch, Home prepares cached artwork behind the animated SlopLauncher mark and its ten-second progress display.
+Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order. On a fresh desktop launch, Home prepares cached artwork behind the animated SlopLauncher mark and its six-second progress display.
 
 Library filters include sources and tags. Select multiple games with the selection controls, Ctrl-click, or Shift-click to update favorites, hidden status, collections, or banish them together. Banished games stay blocked from imports and scans. Restore them from **Settings → Banished games** to fetch fresh metadata and artwork. Installed game files and personal notes are kept.
 
@@ -84,7 +84,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.9.68 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.68). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.9.69 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.69). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -134,12 +134,12 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 ## Recent changes
 
-- See the animated S outline, thicker glowing progress bar, and visible percentage on startup while Home loads cached covers.
-- Detect Steam installs started from the Steam client and keep installation information current when scans overlap.
-- Recover more reliably from store sign-in, game launch, and save failures.
-- Keep your place when browsing screenshots, returning to search, or editing collections.
+- The six-second startup screen reaches 50% at three seconds while Home prepares.
+- Home loads shelves near the screen and prepares more thumbnails while idle.
+- Opening a large library and switching between game details take less processing.
+- Filtering grouped games by store or installation status shows a matching copy.
 
-Read the [v0.9.68 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.9.69 changelog](CHANGELOG.md) for the complete release notes.
 
 ---
 

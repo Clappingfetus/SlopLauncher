@@ -25,7 +25,7 @@ export function selectedArtwork(
   slot: "cover" | "hero",
 ): ArtworkChoice | undefined {
   const choice = game.artwork?.[slot];
-  return choice?.identity === artworkIdentity(game) ? choice : undefined;
+  return choice && choice.identity === artworkIdentity(game) ? choice : undefined;
 }
 export function needsGridArtwork(game: Game): boolean {
   return (

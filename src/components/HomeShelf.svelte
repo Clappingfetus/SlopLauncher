@@ -8,7 +8,7 @@
   let {
     games,
     cardWidth = 132,
-    active = false,
+    width,
     draggable = true,
     onopen,
     onfavorite,
@@ -21,7 +21,7 @@
   }: {
     games: Game[];
     cardWidth?: number;
-    active?: boolean;
+    width: number;
     draggable?: boolean;
     onopen: (g: Game) => void;
     onfavorite: (g: Game) => void;
@@ -33,9 +33,7 @@
     onscroll?: (value: number) => void;
   } = $props();
   let track = $state<HTMLDivElement>(),
-    width = $state(900),
     left = $state(untrack(() => initialScroll)),
-    near = $state(untrack(() => active)),
     dpr = $state(1);
   const owner = {};
   let pitch = $derived(cardWidth + 16),
@@ -43,29 +41,19 @@
     last = $derived(
       Math.min(games.length, Math.ceil((left + width) / pitch) + 3),
     );
-  let visible = $derived(near ? games.slice(first, last) : []);
+  let visible = $derived(games.slice(first, last));
   let totalWidth = $derived(Math.max(0, games.length * pitch - 16));
   let thumbnail = $derived(thumbnailWidth(cardWidth, dpr));
   onMount(() => {
     dpr = devicePixelRatio || 1;
-    const observer = new IntersectionObserver(
-      (entries) => (near = entries[0].isIntersecting),
-      { root: track?.closest(".home-page"), rootMargin: "350px 0px" },
-    );
-    if (track) {
-      observer.observe(track);
+    if (track && initialScroll > 0) {
       track.scrollLeft = initialScroll;
       // A collection may shrink while details are open; use the browser's
       // clamped position so a stale offset cannot leave a short shelf blank.
       left = track.scrollLeft;
     }
-    return () => observer.disconnect();
   });
   $effect(() => {
-    if (!near) {
-      clearArtworkWindow(owner);
-      return;
-    }
     // This decode window stays small; persistent cover preparation still uses
     // the full library independently of which shelf or page is visible.
     setArtworkWindow(
@@ -108,7 +96,6 @@
     class:fade-left={canScrollLeft}
     class:fade-right={canScrollRight}
     bind:this={track}
-    bind:clientWidth={width}
     onscroll={(event) => {
       left = event.currentTarget.scrollLeft;
       onscroll?.(left);

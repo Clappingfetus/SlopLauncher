@@ -5,7 +5,7 @@ import {
   gameContextIdentity,
   versionOptions,
 } from "./versions";
-import { filterGames, preferredCopy } from "./library";
+import { filterGames, libraryCopyMatcher, preferredCopy } from "./library";
 import { identity } from "./enrichment-identity";
 import type { Game, Settings, Source } from "./types";
 import { defaultSettings } from "./types";
@@ -44,6 +44,30 @@ const settings: Settings = {
   preferredSource: "gog",
 };
 describe("reversible duplicate versions", () => {
+  it("presents a matching copy without discarding the saved preference or other copies", () => {
+    const local = game("mixed", "manual");
+    const uninstalled = { ...game("mixed", "gog").copies[0], installed: false };
+    const mixed = {
+      ...local,
+      copies: [...local.copies, uninstalled],
+      preferredCopy: uninstalled.id,
+    };
+    const installed = libraryCopyMatcher("all", true, "");
+    const gog = libraryCopyMatcher("gog", false, "");
+    const index = versionLibrary([mixed], settings);
+    const [shown] = index.collapse([mixed], installed);
+    expect(preferredCopy(shown)).toBe(local.copies[0]);
+    expect(shown.copies).toBe(mixed.copies);
+    expect(preferredCopy(index.collapse([mixed])[0])).toBe(uninstalled);
+    expect(preferredCopy(index.choose([mixed], gog))).toBe(uninstalled);
+
+    const refreshed = { ...mixed, copies: [local.copies[0], { ...uninstalled, installed: true }] };
+    expect(preferredCopy(versionLibrary([refreshed], settings).choose([refreshed], installed)))
+      .toBe(refreshed.copies[1]);
+    const removed = { ...mixed, copies: local.copies };
+    expect(preferredCopy(versionLibrary([removed], settings).choose([removed], gog)))
+      .toBe(local.copies[0]);
+  });
   it("counts groups after additions, rematches and removals, including filtered lists", () => {
     const first = game("1", "steam"), late = game("2", "gog");
     const renamed = { ...late, title: "Different Adventure" };

@@ -22,6 +22,18 @@ export const sortOptions = [
 ] as const;
 export type Filter =
   "all" | "recent" | "favorites" | "hidden" | Source | CollectionFilter;
+function libraryViewSource(filter: Filter) {
+  return isCollectionFilter(filter) || filter === "all" || filter === "hidden" ||
+    filter === "recent" || filter === "favorites"
+    ? ""
+    : filter;
+}
+export function libraryCopyMatcher(filter: Filter, installed: boolean, source: string) {
+  const copySource = source || libraryViewSource(filter);
+  if (!copySource && !installed) return undefined;
+  return (copy: Copy) =>
+    (!copySource || copy.source === copySource) && (!installed || copy.installed);
+}
 export function matchGames(
   games: Game[],
   filter: Filter,
@@ -33,27 +45,27 @@ export function matchGames(
   source = "",
   activitySource: ActivitySource = "all",
 ): Game[] {
-  const members = isCollectionFilter(filter)
+  const collectionFilter = isCollectionFilter(filter);
+  const members = collectionFilter
     ? new Set(collections.find((c) => c.id === filter.slice(11))?.gameIds ?? [])
     : null;
+  const viewSource = libraryViewSource(filter);
+  // An explicit source narrows the copies checked for installation. The
+  // sidebar source still limits which games belong to the current view.
+  const matchesCopy = libraryCopyMatcher(filter, installed, source);
   const words = searchWords(query);
   const selectedTag = tagKey(tag);
   return games.filter((g) => {
     if (filter === "hidden" ? !g.hidden : g.hidden && !showHiddenGames)
       return false;
-    if (source && !g.copies.some((c) => c.source === source)) return false;
-    const matches =
-      (filter === "all" ||
-        filter === "hidden" ||
-        (filter === "recent" && !!recentSortAt(g, activitySource)) ||
-        (filter === "favorites" && g.favorite) ||
-        (members?.has(g.id) ?? false) ||
-        g.copies.some((c) => c.source === filter)) &&
-      (!installed || g.copies.some((c) => c.installed)) &&
-      (!selectedTag || searchIndex(g).tags.has(selectedTag));
-    if (!matches || !words.length) return matches;
-    const text = searchIndex(g).text;
-    return matchesSearch(text, words);
+    if (members && !members.has(g.id)) return false;
+    if (filter === "recent" && !recentSortAt(g, activitySource)) return false;
+    if (filter === "favorites" && !g.favorite) return false;
+    if (viewSource && source && viewSource !== source && !g.copies.some((c) => c.source === viewSource))
+      return false;
+    if (matchesCopy && !g.copies.some(matchesCopy)) return false;
+    if (selectedTag && !searchIndex(g).tags.has(selectedTag)) return false;
+    return !words.length || matchesSearch(searchIndex(g).text, words);
   });
 }
 export function sortGames(

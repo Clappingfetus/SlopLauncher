@@ -41,6 +41,9 @@ export class ArtworkLoader {
   private clock = 0;
   private generation = 0;
   constructor(private options: Options) {}
+  get busy() {
+    return this.active > 0;
+  }
   peek(url: string, thumbnail = 0): string | undefined {
     const exact = this.entries.get(keyOf(url, thumbnail));
     if (exact?.state === "ready") {

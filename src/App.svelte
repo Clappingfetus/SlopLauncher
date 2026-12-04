@@ -154,6 +154,7 @@
     type ArtworkChoice,
   } from "./lib/types";
   import {
+    libraryCopyMatcher,
     matchGames,
     sortGames,
     sortOptions,
@@ -248,6 +249,7 @@
     activitySource = $state<ActivitySource>("all"),
     homeShelfFilter = $state<string | null>(null),
     sort = $state("title"),
+    scopedSort = $state("home-activity"),
     showFilters = $state(false);
   let page = $state<"home" | "library" | "sources" | "settings" | "setup">(
       "home",
@@ -398,7 +400,7 @@
     concurrency: 12,
     perProviderConcurrency: 2,
     getGame: (id) => gameIndex.get(id),
-    policy: () => enrichmentPolicy,
+    policy: (game) => enrichmentPolicy(game.id),
     revisionFor: (provider) =>
       provider === "achievements"
         ? (steamAchievementAccount?.revision ?? 0)
@@ -532,6 +534,8 @@
   let presentedGames = $derived(
     basePresentedGames.map(versionsIndex.withPresentation),
   );
+  let scopedCopyMatcher = $derived(libraryCopyMatcher(filter, installedOnly, sourceFilter));
+  let detailsCopyScopeId = $state<string | null>(null);
   let selectedVersions = $derived(
     selectedId ? versionsIndex.versions(selectedId) : [],
   );
@@ -585,17 +589,14 @@
   let favoriteCount = $derived(libraryCounts.favorites);
   let selected = $derived.by(() => {
     const game = selectedId ? gameIndex.get(selectedId) : undefined;
-    return game
-      ? settings.hideDuplicateGames
-        ? versionsIndex.choose([
-            versionsIndex.withPresentation(
-              presentCached(game, providers.revision),
-            ),
-          ])
-        : versionsIndex.withPresentation(
-            presentCached(game, providers.revision),
-          )
-      : undefined;
+    if (!game) return undefined;
+    const presented = versionsIndex.withPresentation(
+      presentCached(game, providers.revision),
+    );
+    const matchesCopy = detailsCopyScopeId === game.id ? scopedCopyMatcher : undefined;
+    return settings.hideDuplicateGames || matchesCopy
+      ? versionsIndex.choose([presented], matchesCopy)
+      : presented;
   });
   let clockTick = $state(Date.now());
   let clockTime = $derived.by(() => {
@@ -680,18 +681,62 @@
       .find((c) => c.id === activeCollection?.id)
       ?.gameIds.some((id) => gameIndex.has(id)) ?? false,
   );
+  let browsingActivity = $derived(homeShelfFilter === "activity");
+  let browsingOrderedShelf = $derived(browsingActivity || homeShelfFilter === "added");
+  const homeShelfSorts: Record<string, string> = {
+    activity: "home-activity",
+    added: "added",
+    released: "year",
+    short: "hltb-asc",
+    long: "hltb-desc",
+  };
+  let usesScopedSort = $derived(homeShelfFilter !== null || filter === "recent");
+  let librarySort = $derived(usesScopedSort ? scopedSort : sort);
+  let queryWords = $derived(searchWords(query));
+  let searchActive = $derived(queryWords.length > 0);
+  let matchShelfVersions = $derived(
+    homeShelfFilter !== null &&
+      settings.hideDuplicateGames &&
+      (installedOnly || !!sourceFilter || !!tagFilter || searchActive),
+  );
+  // Keep the shelf's rank when a matching version has different release or
+  // playtime metadata. Recently Played still sorts by the active play source.
+  let preservesShelfOrder = $derived(
+    homeShelfFilter !== null &&
+      (browsingOrderedShelf || matchShelfVersions) &&
+      librarySort === homeShelfSorts[homeShelfFilter],
+  );
+  let collapseLibraryVersions = $derived(
+    settings.hideDuplicateGames && (!browsingOrderedShelf || matchShelfVersions),
+  );
   let scopedGames = $derived.by(() => {
-    const members = homeShelfFilter
-      ? new Set(
-          homeShelves
-            .find((row) => row.id === homeShelfFilter)
-            ?.games.map((g) => g.id) ?? [],
-        )
-      : null;
+    const shelf = homeShelfFilter
+      ? homeShelves.find((row) => row.id === homeShelfFilter)
+      : undefined;
+    let scope = presentedGames;
+    if (browsingOrderedShelf || matchShelfVersions) {
+      const ranked = shelf?.games ?? [];
+      // Match all versions within each shelf group. In the ordered shelves,
+      // carry the group's addition date into the matching versions.
+      scope = matchShelfVersions
+        ? ranked.flatMap((game) => {
+            const members = versionsIndex.members(game.id);
+            if (members.length < 2) return game;
+            return members.map((member) => {
+              if (browsingOrderedShelf && member.id === game.id) return game;
+              const candidate = versionsIndex.withPresentation(member);
+              return !browsingOrderedShelf || candidate.addedAt === game.addedAt
+                ? candidate
+                : { ...candidate, addedAt: game.addedAt };
+            });
+          })
+        : ranked;
+    } else if (homeShelfFilter) {
+      const members = new Set(shelf?.games.map((g) => g.id));
+      scope = presentedGames.filter((g) => members.has(g.id));
+    }
     return matchGames(
-      members
-        ? presentedGames.filter((g) => members.has(g.id))
-        : presentedGames,
+      scope,
       filter,
       "",
       installedOnly,
@@ -705,11 +750,10 @@
   // Filtering a stable sort preserves order. Duplicate groups still need to
   // choose their representative from the matching entries before sorting.
   let orderedScope = $derived(
-    settings.hideDuplicateGames
+    collapseLibraryVersions || preservesShelfOrder
       ? scopedGames
-      : sortGames(scopedGames, sort, activitySource),
+      : sortGames(scopedGames, librarySort, activitySource),
   );
-  let queryWords = $derived(searchWords(query));
   // A scope or indexed game edit replaces the search and its previous results.
   let searchScope = $derived(
     narrowGameSearch(
@@ -719,11 +763,19 @@
   let matchingGames = $derived(
     queryWords.length ? searchScope(queryWords) : orderedScope,
   );
-  let filtered = $derived(
-    settings.hideDuplicateGames
-      ? sortGames(versionsIndex.collapse(matchingGames), sort, activitySource)
-      : matchingGames,
-  );
+  let filtered = $derived.by(() => {
+    const matchesCopy = scopedCopyMatcher;
+    if (!collapseLibraryVersions) {
+      if (!matchesCopy) return matchingGames;
+      return matchingGames.map((game) =>
+        game.copies.length > 1 ? versionsIndex.choose([game], matchesCopy) : game,
+      );
+    }
+    const collapsed = versionsIndex.collapse(matchingGames, matchesCopy);
+    return preservesShelfOrder
+      ? collapsed
+      : sortGames(collapsed, librarySort, activitySource);
+  });
   const homeScrolls = new Map<string, number>();
   const buildHomeShelves = createHomeShelfBuilder();
   let detailsOrigin = $state<"home" | "library">("home");
@@ -783,17 +835,8 @@
     installedOnly = false;
     void tick().then(() => libraryTitle?.focus({ preventScroll: true }));
     if (collection) return;
-    if (id !== "activity") homeShelfFilter = id;
-    sort =
-      id === "added"
-        ? "added"
-        : id === "released"
-          ? "year"
-          : id === "short"
-            ? "hltb-asc"
-            : id === "long"
-              ? "hltb-desc"
-              : "recent";
+    homeShelfFilter = id;
+    scopedSort = homeShelfSorts[id] ?? "recent";
   }
   function browseUnavailable(game: Game) {
     const copy = preferredCopy(game);
@@ -1180,6 +1223,7 @@
     games = games.map((g) =>
       g.id === version.game.id ? { ...g, preferredCopy: copyId } : g,
     );
+    detailsCopyScopeId = null;
     selectedId = version.game.id;
     window.history.replaceState(
       { slopGame: selectedId, slopSearch: detailsFromSearch },
@@ -1223,8 +1267,8 @@
     await tick();
     await libraryGrid?.jumpToGroup(id);
   }
-  let enrichmentPolicy = $derived(
-    JSON.stringify([
+  let enrichmentPolicy = $derived.by(() => {
+    const background = JSON.stringify([
       steamAchievementAccount?.revision,
       steamAchievementAccount?.connected,
       steamAchievementAccount?.reconnectRequired,
@@ -1235,13 +1279,22 @@
       providers.retroAchievementsConfigured,
       settings.autoFillGaps,
       manualMetadataRevision,
-      [...restoringIds],
-      [...ratingDetailIds],
-      selectedId,
-      modal,
-      artworkRequests,
-    ]),
-  );
+    ]);
+    const restoring = restoringIds;
+    const group = ratingDetailIds;
+    const active = selectedId;
+    const reviews = background + ":reviews";
+    const details = JSON.stringify([
+      background, group.has(active ?? ""), modal === "metadata",
+      modal === "artwork" ? artworkRequests : null,
+    ]);
+    // Opening details changes achievement and review eligibility only for the
+    // selected copy and its editions. Keep other games' cached decisions.
+    return (id: string) => {
+      const policy = id === active ? details : group.has(id) ? reviews : background;
+      return restoring.has(id) ? policy + ":restoring" : policy;
+    };
+  });
   function newSmartCollection() {
     smartCollectionDraft = undefined;
     openModal("grouping");
@@ -1884,6 +1937,7 @@
     page = "library";
     selectedId = null;
     filter = value;
+    if (value === "recent") scopedSort = "recent";
     if (value === "hidden") installedOnly = false;
     query = "";
     tagFilter = "";
@@ -1950,6 +2004,7 @@
     const nextId = typeof id === "string" && gameIndex.has(id) ? id : null;
     if (modal && !libraryMutation && nextId !== selectedId) closeModal();
     selectedId = nextId;
+    detailsCopyScopeId = window.history.state?.slopFilteredCopy === true ? nextId : null;
     detailsFromSearch =
       selectedId !== null && window.history.state?.slopSearch === true;
     if (selectedId) page = detailsOrigin;
@@ -2166,7 +2221,7 @@
     void sourceFilter;
     void activitySource;
     void homeShelfFilter;
-    void sort;
+    void librarySort;
     void settings.libraryGrouping;
     void settings.smartGroups;
     savedLibraryScroll = 0;
@@ -2239,14 +2294,14 @@
   }
   function focusLibrarySearch() {
     if (modal) return;
-    if (page === "home") {
-      filter = "all";
-      homeShelfFilter = null;
-      activitySource = "all";
+    if (page !== "library") {
+      navigate("all");
+      installedOnly = false;
+    } else {
+      page = "library";
+      selectedId = null;
+      window.history.replaceState({}, "");
     }
-    page = "library";
-    selectedId = null;
-    window.history.replaceState({}, "");
     tick().then(() => {
       searchInput?.focus();
       searchInput?.select();
@@ -2568,7 +2623,9 @@
     if (page === "library") libraryScroll = savedLibraryScroll;
     detailsOrigin = page === "home" ? "home" : "library";
     detailsFromSearch = fromSearch;
-    window.history.pushState({ slopGame: g.id, slopSearch: fromSearch }, "");
+    const slopFilteredCopy = page === "library" && !!scopedCopyMatcher;
+    detailsCopyScopeId = slopFilteredCopy ? g.id : null;
+    window.history.pushState({ slopGame: g.id, slopSearch: fromSearch, slopFilteredCopy }, "");
     selectedId = g.id;
     if (fromSearch) focusSearchNavigation(g.id);
   }
@@ -3132,10 +3189,8 @@
       >
       <button
         class:nav-active={page === "library" && filter === "recent"}
-        onclick={() => {
-          navigate("recent");
-          sort = "recent";
-        }}><Clock3 size={18} /><span>Recently played</span></button
+        onclick={() => navigate("recent")}
+        ><Clock3 size={18} /><span>Recently played</span></button
       >
       <button
         class:nav-active={page === "library" && filter === "favorites"}
@@ -4144,12 +4199,17 @@
             <div class="sort-control">
               <span>Sort by</span><select
                 aria-label="Sort library"
-                bind:value={sort}
-                onchange={() => {
-                  settings.librarySort = sort;
+                value={librarySort}
+                onchange={(event) => {
+                  const value = event.currentTarget.value;
+                   if (usesScopedSort) {
+                     scopedSort = value;
+                    return;
+                  }
+                  sort = settings.librarySort = value;
                   persistSettings();
                 }}
-                >{#each sortOptions as [value, label]}<option {value}
+                >{#if browsingActivity}<option value="home-activity">Recent Activity order</option>{/if}{#each sortOptions as [value, label]}<option {value}
                     >{label}</option
                   >{/each}</select
               ><ChevronDown size={12} />

@@ -66,11 +66,13 @@ pub struct StorePage {
     pub source_id: String,
     pub url: String,
 }
+pub type Game = GameRecord<serde_json::Value>;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Game {
+#[serde(rename_all = "camelCase", bound(deserialize = "Metadata: Deserialize<'de>"))]
+pub struct GameRecord<Metadata> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub store_metadata: Option<serde_json::Value>,
+    pub store_metadata: Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_override: Option<bool>,
     pub id: String,
@@ -100,20 +102,20 @@ pub struct Game {
     pub added_at: u64,
     pub last_played: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub steam_activity:Option<serde_json::Value>,
+    pub steam_activity:Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub launcher_activity:Option<serde_json::Value>,
+    pub launcher_activity:Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata_scan:Option<serde_json::Value>,
+    pub metadata_scan:Option<Metadata>,
     pub preferred_copy: Option<String>,
     pub metadata_id: Option<u32>,
     pub metadata_locked: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artwork: Option<serde_json::Value>,
+    pub artwork: Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enrichment: Option<serde_json::Value>,
+    pub enrichment: Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_ids: Option<serde_json::Value>,
+    pub provider_ids: Option<Metadata>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -367,14 +369,36 @@ fn open_resource(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn load_library(app: tauri::AppHandle) -> Result<Library, String> {
+async fn load_library(app: tauri::AppHandle) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let db = state.db.lock().map_err(err)?;
-        read_library(&db)
+        library_response_json(&db).map(tauri::ipc::Response::new)
     })
     .await
     .map_err(err)?
+}
+// Encode rows directly into the IPC response. Validate the same game schema as
+// ordinary reads, borrowing the nested JSON that startup only passes through.
+fn library_response_json(db: &Connection) -> Result<String, String> {
+    let mut response = br#"{"games":["#.to_vec();
+    let mut query = db.prepare("SELECT data FROM games").map_err(err)?;
+    let mut rows = query.query([]).map_err(err)?;
+    let mut first = true;
+    while let Some(row) = rows.next().map_err(err)? {
+        let json = row.get_ref(0).map_err(err)?.as_str().map_err(err)?;
+        let game: GameRecord<&serde_json::value::RawValue> =
+            serde_json::from_str(json).map_err(err)?;
+        if !first {
+            response.push(b',');
+        }
+        first = false;
+        serde_json::to_writer(&mut response, &game).map_err(err)?;
+    }
+    response.extend_from_slice(br#"],"settings":"#);
+    serde_json::to_writer(&mut response, &read_settings(db)?).map_err(err)?;
+    response.push(b'}');
+    String::from_utf8(response).map_err(err)
 }
 fn read_library(db: &Connection) -> Result<Library, String> {
     let mut query = db.prepare("SELECT data FROM games").map_err(err)?;
@@ -1222,6 +1246,61 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn startup_response_matches_typed_reads_after_edits_and_rejects_bad_rows() {
+        use super::*;
+        let db = db_open(Path::new(":memory:")).unwrap();
+        let check = || {
+            let response: serde_json::Value =
+                serde_json::from_str(&library_response_json(&db).unwrap()).unwrap();
+            assert_eq!(response, serde_json::to_value(read_library(&db).unwrap()).unwrap());
+        };
+        check();
+        let mut game = serde_json::json!({
+            "id":"late","title":"Original","copies":[],"genres":[],"screenshots":[],
+            "status":"playing","favorite":true,"notes":"Keep \"this\" note","addedAt":1,
+            "enrichment":{"futureProvider":{"data":{"list":[1,null,"日本語"]}}},
+            "storeMetadata":{"description":"sample"},"unknownTopLevel":true
+        });
+        db.execute("INSERT INTO games VALUES('late',?1)", [game.to_string()]).unwrap();
+        check();
+        game["title"] = "Renamed".into();
+        game["providerIds"] = serde_json::json!({"igdb":21});
+        db.execute("UPDATE games SET data=?1", [game.to_string()]).unwrap();
+        game["id"] = "another".into();
+        db.execute("INSERT INTO games VALUES('another',?1)", [game.to_string()]).unwrap();
+        check();
+        db.execute("DELETE FROM games WHERE id='late'", []).unwrap();
+        check();
+        db.execute("UPDATE games SET data='{}'", []).unwrap();
+        assert!(library_response_json(&db).is_err());
+    }
+
+    #[test]
+    #[ignore = "Read-only timing on an explicitly supplied library database"]
+    fn measure_native_library_startup() {
+        use super::*;
+        let path = std::env::var_os("SLOPLAUNCHER_LIBRARY_BENCH_DB").unwrap();
+        let mut connection = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let db = connection.transaction().unwrap();
+        let count: usize = db.query_row("SELECT count(*) FROM games", [], |r| r.get(0)).unwrap();
+        for round in 0..5 {
+            for streaming in [round % 2 == 0, round % 2 != 0] {
+                let start = std::time::Instant::now();
+                let response = if streaming {
+                    library_response_json(&db).unwrap()
+                } else {
+                    serde_json::to_string(&read_library(&db).unwrap()).unwrap()
+                };
+                println!("round={round} streaming={streaming} rows={count} bytes={} elapsed_ms={:.2}",
+                    response.len(), start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        let streamed: serde_json::Value = serde_json::from_str(&library_response_json(&db).unwrap()).unwrap();
+        let typed = serde_json::to_value(read_library(&db).unwrap()).unwrap();
+        assert!(streamed == typed, "Startup response differs from the typed library");
+    }
+
     #[test]
     fn hidden_favorites_collections_and_visibility_survive_database_reopen() {
         use super::*;

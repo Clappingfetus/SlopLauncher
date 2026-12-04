@@ -16,6 +16,28 @@ describe("library queries", () => {
     ).toEqual(["Aster Vale"]);
     expect(filterGames(games, "gog", "ASTER", true, "", "title")).toEqual([]);
   });
+  it("checks installation on the selected source copy after a late discovery", () => {
+    const game = demoGames()[0];
+    const steam = { ...game.copies[0], installed: true };
+    const gog = { ...steam, id: "gog:123", source: "gog" as const, installed: false };
+    game.copies = [steam, gog];
+    const find = (filter: "all" | "steam" | "gog", source = "", installed = true) =>
+      filterGames([game], filter, "", installed, "", "title", [], false, source);
+
+    expect(find("all")).toEqual([game]);
+    expect(find("gog", "", false)).toEqual([game]);
+    expect(find("steam")).toEqual([game]);
+    expect(find("gog")).toEqual([]);
+    expect(find("all", "gog")).toEqual([]);
+    expect(find("steam", "gog")).toEqual([]);
+
+    game.copies.push({ ...gog, id: "gog:456", sourceId: "456", installed: true });
+    expect(find("gog")).toEqual([game]);
+    expect(find("all", "gog")).toEqual([game]);
+    expect(find("steam", "gog")).toEqual([game]);
+    game.copies = game.copies.filter((copy) => copy.source !== "steam");
+    expect(find("steam", "gog")).toEqual([]);
+  });
   it("favorites and recent have distinct semantics", () => {
     const games = demoGames();
     expect(
