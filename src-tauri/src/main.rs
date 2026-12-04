@@ -22,6 +22,7 @@ mod screenscraper;
 mod stores;
 mod tags;
 mod uninstall;
+mod updater;
 mod vdf;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -1168,6 +1169,7 @@ fn main() {
             let db = db_open(&dir.join("library.sqlite3")).map_err(std::io::Error::other)?;
             let providers = providers::Runtime::load(&db);
             let accounts = accounts::Runtime::load(&db);
+            updater::cleanup();
             let artwork_dir = dir.join("artwork");
             std::fs::create_dir_all(&artwork_dir)?;
             // Grant the resolved directory after creating it, including on first run.
@@ -1239,7 +1241,10 @@ fn main() {
             accounts::connect_steam_account,
             accounts::connect_itch_account,
             accounts::sync_account,
-            accounts::sync_steam_history
+            accounts::sync_steam_history,
+            updater::check_update,
+            updater::install_update,
+            updater::open_releases_page
         ])
         .run(tauri::generate_context!())
         .expect("Could not start SlopLauncher");

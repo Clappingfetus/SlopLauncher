@@ -1,6 +1,6 @@
 # Set up SlopLauncher
 
-1. Open the Windows x64 executable from the [v0.9.69 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.69), or follow the [build instructions](../README.md#getting-started). The desktop app requires Microsoft Edge WebView2 Runtime.
+1. Open the Windows x64 executable from the [v0.9.70 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.70), or follow the [build instructions](../README.md#getting-started). The desktop app requires Microsoft Edge WebView2 Runtime.
 2. Open **Sources**, or launch the skippable **Setup wizard** from Sources or Settings.
 3. Connect the stores you use in the desktop app. Follow each source's in-app instructions. Steam requires your own API key and SteamID64, and itch.io accepts your personal API key. Other sources have their own account authorization flows.
 4. Add installation folders as needed. Each source supports more than one folder. In Sources, **Scan installed games** finds local installations and **Sync library** imports owned games for a connected store.

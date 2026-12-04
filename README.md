@@ -84,7 +84,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.9.69 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.69). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.9.70 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.70). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -134,12 +134,19 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 ## Recent changes
 
-- The six-second startup screen reaches 50% at three seconds while Home prepares.
-- Home loads shelves near the screen and prepares more thumbnails while idle.
-- Opening a large library and switching between game details take less processing.
-- Filtering grouped games by store or installation status shows a matching copy.
+- SlopLauncher now tells you when a newer release is available, then downloads, installs and restarts it. Your library, artwork cache and settings are kept.
+- The interface has new accent lighting, hover motion, a Slate theme and a shared page layout, with the same compact cards and spacing.
+- Game details and Settings are reordered, and empty store views link to Sources.
+- Home, search and imports repeat less work, and screenshots retry when you reconnect.
 
-Read the [v0.9.69 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.9.70 changelog](CHANGELOG.md) for the complete release notes.
+
+## Contributors
+
+- [Clappingfetus](https://github.com/Clappingfetus), creator and maintainer
+- Claude (Anthropic)
+- Codex (OpenAI)
+- Gemini (Google)
 
 ---
 

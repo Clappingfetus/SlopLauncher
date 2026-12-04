@@ -103,6 +103,7 @@
   import { artworkIdentity } from "./lib/artwork";
   import AppLogo from "./components/AppLogo.svelte";
   import ThemePicker from "./components/ThemePicker.svelte";
+  import UpdateNotice from "./components/UpdateNotice.svelte";
   import EmulatorSettings from "./components/EmulatorSettings.svelte";
   import EmulatedGameForm from "./components/EmulatedGameForm.svelte";
   import CollectionEditor from "./components/CollectionEditor.svelte";
@@ -2969,6 +2970,17 @@
       if (emulatedSaves.get(key) === request) emulatedSaves.delete(key);
     }
   }
+  // An update restarts the app, so every pending edit must reach SQLite first.
+  async function flushWrites() {
+    if (!demoMode) flushEnrichment();
+    let pending: typeof persistence;
+    do {
+      if (notesSaveTimer) persist();
+      pending = persistence;
+      await pending;
+    } while (pending !== persistence || notesSaveTimer);
+    return !failedWrites.size;
+  }
   let switchingLibrary = $state(false);
   async function toggleDemo() {
     if (!ready || libraryMutation || switchingLibrary) return;
@@ -3300,11 +3312,7 @@
         disabled={!ready}
         onclick={showSettings}><Settings2 size={17} />Settings</button
       >
-      <div class="sidebar-footer">
-        <span class="status-dot"></span>{api.desktop
-          ? "Local library"
-          : "Browser preview"}<span>v{appVersion}</span>
-      </div>
+      <UpdateNotice version={appVersion} beforeinstall={flushWrites} />
     </div>
     <!-- A focusable separator is the standard keyboard-accessible splitter control. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
