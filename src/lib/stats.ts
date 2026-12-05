@@ -1,0 +1,64 @@
+import type { Game } from "./types";
+import { playMinutes } from "./play-time";
+import { mainExtraHours } from "./game-facts";
+
+export interface PlayDay {
+  gameId: string;
+  day: string;
+  seconds: number;
+}
+
+/** Totals for the stats page. `members` returns every version of a game, so
+ * duplicates count once and their time adds up. */
+export function libraryStats(
+  games: Game[],
+  members: (id: string) => Game[],
+  log: PlayDay[],
+  now = new Date(),
+) {
+  const owner = new Map<string, Game>();
+  const rows = games.map((game) => {
+    const all = members(game.id);
+    const versions = all.length ? all : [game];
+    for (const v of [game, ...versions]) owner.set(v.id, game);
+    const minutes = versions.reduce((sum, v) => sum + (playMinutes(v) ?? 0), 0);
+    return { game, minutes };
+  });
+  const played = rows.filter((r) => r.minutes > 0).sort((a, b) => b.minutes - a.minutes || a.game.title.localeCompare(b.game.title));
+  const backlog = rows.filter((r) => r.game.status === "unplayed" && r.minutes === 0);
+
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1);
+    return { key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`, date, hours: 0 };
+  });
+  const byMonth = new Map(months.map((m) => [m.key, m]));
+  const year = String(now.getFullYear());
+  const yearly = new Map<Game, number>();
+  const days = new Set<string>();
+  for (const entry of log) {
+    const month = byMonth.get(entry.day.slice(0, 7));
+    if (month) month.hours += entry.seconds / 3600;
+    const game = owner.get(entry.gameId);
+    if (!game || !entry.day.startsWith(year)) continue;
+    days.add(entry.day);
+    yearly.set(game, (yearly.get(game) ?? 0) + entry.seconds / 60);
+  }
+  return {
+    totalMinutes: played.reduce((sum, r) => sum + r.minutes, 0),
+    playedCount: played.length,
+    completed: rows.filter((r) => r.game.status === "completed").length,
+    mostPlayed: played.slice(0, 10),
+    backlog: backlog.length,
+    backlogHours: backlog.reduce((sum, r) => sum + (mainExtraHours(r.game) ?? 0), 0),
+    backlogTimed: backlog.filter((r) => mainExtraHours(r.game) !== undefined).length,
+    months,
+    year: {
+      label: year,
+      minutes: [...yearly.values()].reduce((a, b) => a + b, 0),
+      days: days.size,
+      games: yearly.size,
+      added: rows.filter((r) => new Date(r.game.addedAt).getFullYear() === now.getFullYear()).length,
+      top: [...yearly].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([game, minutes]) => ({ game, minutes })),
+    },
+  };
+}

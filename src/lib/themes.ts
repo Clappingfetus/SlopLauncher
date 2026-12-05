@@ -180,11 +180,21 @@ export function themeProperties(value: unknown): Record<string, string> {
     "--color-scheme": theme.mode,
   };
 }
-export function applyTheme(root: HTMLElement, value: unknown) {
+/** A custom accent and the black or white text that reads on it. */
+export function accentProperties(accent: unknown): Record<string, string> {
+  if (typeof accent !== "string" || !/^#[0-9a-f]{6}$/i.test(accent)) return {};
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const c = parseInt(accent.slice(at, at + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return { "--accent": accent, "--on-accent": light > 0.18 ? "#0c0f0d" : "#ffffff" };
+}
+export function applyTheme(root: HTMLElement, value: unknown, accent?: unknown) {
   const theme = resolveTheme(value);
   root.dataset.theme = theme.id;
   root.dataset.appearance = theme.mode;
-  for (const [key, color] of Object.entries(themeProperties(theme.id)))
+  for (const [key, color] of Object.entries({ ...themeProperties(theme.id), ...accentProperties(accent) }))
     root.style.setProperty(key, color);
   root.ownerDocument
     .querySelector('meta[name="theme-color"]')

@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import { libraryStats } from "./stats";
+import type { Game } from "./types";
+
+const game = (id: string, extra: Partial<Game> = {}) =>
+  ({ id, title: id, copies: [], status: "unplayed", addedAt: Date.parse("2026-03-01"), ...extra }) as Game;
+const timed = (seconds: number) => ({ totalSeconds: seconds, sessionCount: 1, lastSessionAt: 1 });
+
+describe("library stats", () => {
+  it("combines versions, counts the backlog and buckets months", () => {
+    const a = game("a", { trackedPlay: timed(3600) });
+    const twin = game("a-gog", { trackedPlay: timed(1800) });
+    const stats = libraryStats(
+      [a, game("b")],
+      (id) => (id === "a" ? [a, twin] : []),
+      [
+        { gameId: "a-gog", day: "2026-12-01", seconds: 7200 },
+        { gameId: "removed", day: "2026-12-02", seconds: 3600 },
+      ],
+      new Date(2026, 11, 4),
+    );
+    expect(stats.totalMinutes).toBe(90);
+    expect(stats.backlog).toBe(1);
+    expect(stats.months).toHaveLength(12);
+    expect(stats.months[11].hours).toBe(3);
+    expect(stats.year).toMatchObject({ minutes: 120, games: 1, days: 1, added: 2 });
+  });
+});

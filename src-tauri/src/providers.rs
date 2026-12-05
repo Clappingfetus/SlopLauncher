@@ -924,6 +924,7 @@ pub async fn enrich_provider(
         return crate::achievements::lookup(&game, account_revision.unwrap_or(0), &state).await;
     }
     if ![
+        "news",
         "pcgw",
         "hltb",
         "igdb",
@@ -997,6 +998,7 @@ pub async fn enrich_provider(
         "pcgw" => pcgw(&game, &state).await,
         "hltb" => hltb(&game, &state).await,
         "igdb" => igdb(&game, &state, &c).await,
+        "news" => crate::news::lookup(&game, &state).await,
         "nexus" => crate::nexus::lookup(&game, &state).await.map(|data| {
             result(
                 if data.is_some() { "ready" } else { "not-found" },

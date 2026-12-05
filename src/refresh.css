@@ -180,14 +180,15 @@
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: linear-gradient(115deg, transparent 35%, #ffffff26 50%, transparent 65%) 120% 0 / 250% 100% no-repeat;
+  /* Bright enough to read over full-colour box art, not only dark placeholders. */
+  background: linear-gradient(115deg, transparent 36%, #ffffff30 44%, #ffffffa6 50%, #ffffff30 56%, transparent 64%) 120% 0 / 250% 100% no-repeat;
   opacity: 0;
   pointer-events: none;
 }
 :root .cover-wrap:hover .cover-button::after {
   opacity: 1;
   background-position: -20% 0;
-  transition: background-position 0.6s var(--ease), opacity 0.15s;
+  transition: background-position 0.85s cubic-bezier(0.45, 0.05, 0.55, 0.95), opacity 0.15s;
 }
 :root .detail-actions .play-button {
   min-width: 150px;
@@ -466,4 +467,19 @@
   padding: 2px 8px;
   font-weight: 700;
   text-decoration: underline;
+}
+
+.accent-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.accent-control input[type="color"] {
+  width: 36px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
 }

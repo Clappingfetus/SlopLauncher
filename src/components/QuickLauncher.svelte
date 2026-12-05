@@ -1,17 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Search, Play, Download } from "@lucide/svelte";
+  import { Search, Play, Download, ChevronRight } from "@lucide/svelte";
   import type { Game } from "../lib/types";
-  import { quickMatches } from "../lib/quick";
+  import { quickMatches, commandMatches, type Command } from "../lib/quick";
   import { preferredCopy } from "../lib/library";
   import Cover from "./Cover.svelte";
   let {
     games,
+    commands = [],
     onplay,
     onopen,
     onclose,
   }: {
     games: Game[];
+    commands?: Command[];
     onplay: (game: Game) => void;
     onopen: (game: Game) => void;
     onclose: () => void;
@@ -21,7 +23,9 @@
   let query = $state("");
   let index = $state(0);
   let matches = $derived(quickMatches(games, query));
-  let active = $derived(Math.min(index, Math.max(0, matches.length - 1)));
+  let actions = $derived(commandMatches(commands, query));
+  let total = $derived(matches.length + actions.length);
+  let active = $derived(Math.min(index, Math.max(0, total - 1)));
   onMount(() => {
     dialog?.showModal();
     input?.focus();
@@ -32,15 +36,21 @@
     if (details) onopen(game);
     else onplay(game);
   }
+  function run(command: Command | undefined) {
+    if (!command) return;
+    onclose();
+    command.run();
+  }
   function keys(event: KeyboardEvent) {
     if (event.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      const count = matches.length || 1;
+      const count = total || 1;
       index = (active + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
     } else if (event.key === "Enter") {
       event.preventDefault();
-      choose(matches[active], event.shiftKey);
+      if (active < matches.length) choose(matches[active], event.shiftKey);
+      else run(actions[active - matches.length]);
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       onclose();
@@ -62,8 +72,8 @@
       bind:value={query}
       oninput={() => (index = 0)}
       onkeydown={keys}
-      placeholder="Find a game to play"
-      aria-label="Find a game to play"
+      placeholder="Find a game or type a command"
+      aria-label="Find a game or type a command"
     />
   </label>
   <ul>
@@ -81,7 +91,16 @@
           >{#if installed}<Play size={14} fill="currentColor" />{:else}<Download size={14} />{/if}</button
         >
       </li>
-    {:else}<li class="none">No games match.</li>{/each}
+    {/each}
+    {#each actions as command, i (command.id)}
+      <li class:active={matches.length + i === active}>
+        <button onclick={() => run(command)} onpointermove={() => (index = matches.length + i)}>
+          <span class="thumb command"><ChevronRight size={14} /></span>
+          <span class="name">{command.label}</span>
+        </button>
+      </li>
+    {/each}
+    {#if !total}<li class="none">Nothing matches.</li>{/if}
   </ul>
   <p><kbd>Enter</kbd> play or install · <kbd>Shift Enter</kbd> details · <kbd>Esc</kbd> close</p>
 </dialog>
@@ -151,6 +170,12 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  .thumb.command {
+    display: grid;
+    place-items: center;
+    height: 24px;
+    color: var(--muted);
   }
   .name {
     overflow: hidden;

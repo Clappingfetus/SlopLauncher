@@ -8,12 +8,15 @@ import type { AccountSource, Copy, Game, GameCollection, Source } from "./types"
 import { isCollectionFilter, type CollectionFilter } from "./collections";
 import { tagKey } from "./tags";
 import { matchesSearch, searchIndex, searchWords } from "./search-index";
+import { playMinutes } from "./play-time";
 import { installedBytes, mainExtraHours, releaseSpan } from "./game-facts";
 import { artworkIdentity } from "./artwork";
 export const sortOptions = [
   ["title", "Title A–Z"],
   ["recent", "Recently played"],
   ["added", "Recently added"],
+  ["mine-desc", "Your rating · highest first"],
+  ["playtime-desc", "Time played · most first"],
   ["year", "Release date"],
   ["size-desc", "Installed size · largest first"],
   ["hltb-asc", "Main + Extras · shortest first"],
@@ -85,7 +88,11 @@ export function sortGames(
           ? (g: Game) => recentSortAt(g, activitySource)
           : sort === "size-desc"
             ? installedBytes
-            : undefined;
+            : sort === "playtime-desc"
+              ? playMinutes
+              : sort === "mine-desc"
+                ? (g: Game) => g.userRating
+                : undefined;
   if (rank) {
     const direction =
       sort === "year" || sort === "recent" || sort.endsWith("-desc") ? -1 : 1;

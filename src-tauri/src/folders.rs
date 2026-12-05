@@ -71,6 +71,7 @@ fn installed(source: &str, id: &str, title: &str, dir: &Path, executable: Option
             ownership: None,
             store_page: None,
             emulation: None,
+            arguments: None,
         },
     )
 }

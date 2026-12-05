@@ -36,6 +36,7 @@ export function gapProviderEnabled(
   if (
     provider.startsWith("reviews-") ||
     provider === "achievements" ||
+    provider === "news" ||
     provider === "retroachievements"
   )
     return false;
@@ -93,6 +94,7 @@ export function createGapPolicy(
           if (
             p.startsWith("reviews-") ||
             p === "achievements" ||
+            p === "news" ||
             p === "retroachievements"
           )
             continue;
@@ -123,6 +125,7 @@ export function createGapPolicy(
 export const gapProviderOrder: Record<ProviderId, number> = {
   retroachievements: -3,
   achievements: -3,
+  news: -2,
   steam: 0,
   stores: 0,
   screenscraper: 1,

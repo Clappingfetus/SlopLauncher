@@ -28,6 +28,7 @@ pub(crate) fn base(id: String, title: String, copy: Copy) -> Game {
         released_at: None,
         status: "unplayed".into(),
         notes: String::new(),
+        user_rating: None,
         added_at: now(),
         last_played: None,
         steam_activity:None,
@@ -219,6 +220,7 @@ pub(crate) fn steam_roots(report: &mut ScanReport, roots: BTreeSet<PathBuf>) {
                     ownership: None,
                     store_page: None,
                     emulation: None,
+                    arguments: None,
                 };
                 let mut game = base(format!("steam:{id}"), title.into(), copy);
                 game.cover = Some(steam_cover(id));
@@ -281,6 +283,7 @@ fn epic(report: &mut ScanReport) {
                     ownership: None,
                     store_page: None,
                     emulation: None,
+                    arguments: None,
                 },
             ))
         })();
@@ -354,6 +357,7 @@ fn gog(report: &mut ScanReport) {
                     ownership: None,
                     store_page: None,
                     emulation: None,
+                    arguments: None,
                 },
             ));
         }

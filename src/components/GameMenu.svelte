@@ -16,6 +16,7 @@
     Trash2,
     Heart,
     EyeOff,
+    ListPlus,
   } from "@lucide/svelte";
   import type { GameCollection } from "../lib/types";
   let {
@@ -41,7 +42,10 @@
     onbanish,
     onfavorite,
     onhide,
+    favoriteLabel = "Add to Favorites",
+    hideLabel = "Hide games",
     batchCount = 0,
+    actions = [],
   }: {
     gameId: string;
     copyId?: string;
@@ -65,7 +69,10 @@
     onbanish?: () => void;
     onfavorite?: () => void;
     onhide?: () => void;
+    favoriteLabel?: string;
+    hideLabel?: string;
     batchCount?: number;
+    actions?: { id: string; label: string; run: () => void }[];
   } = $props();
   let trigger = $state<HTMLButtonElement>();
   let menu = $state<HTMLDivElement>();
@@ -299,15 +306,22 @@
         onclick={() => {
           onfavorite?.();
           dismiss();
-        }}><Heart size={16} />Add to Favorites</button
+        }}><Heart size={16} />{favoriteLabel}</button
       >{/if}
     {#if onhide}<button
         role="menuitem"
         onclick={() => {
           onhide?.();
           dismiss();
-        }}><EyeOff size={16} />Hide games</button
+        }}><EyeOff size={16} />{hideLabel}</button
       >{/if}
+    {#if batchCount <= 1}{#each actions as action (action.id)}<button
+          role="menuitem"
+          onclick={() => {
+            dismiss();
+            action.run();
+          }}><ListPlus size={16} />{action.label}</button
+        >{/each}{/if}
     {#if onaddtocollection}<button
         role="menuitem"
         data-collection-trigger

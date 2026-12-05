@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 pub fn validate(sort: Option<&str>, mode: Option<&str>, groups: &[Value]) -> Result<(), String> {
     if sort.is_some_and(|s| {
-        !["title", "recent", "added", "year", "size-desc", "hltb-asc", "hltb-desc", "rating-asc", "rating-desc"].contains(&s)
+        !["title", "recent", "added", "year", "size-desc", "playtime-desc", "mine-desc", "hltb-asc", "hltb-desc", "rating-asc", "rating-desc"].contains(&s)
     }) || mode.is_some_and(|s| {
         ![
             "none", "tags", "size", "release", "played", "added", "hltb", "rating", "status", "smart",

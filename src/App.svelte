@@ -33,6 +33,8 @@
     Play,
     Download,
     Settings2,
+    ChartColumn,
+    Tv,
     RefreshCw,
     Check,
     CheckCircle2,
@@ -78,6 +80,12 @@
   import { groupGames, groupOptions, validateGroups } from "./lib/grouping";
   import type { GroupMode, SmartGroup, Copy } from "./lib/types";
   import GameLinks from "./components/GameLinks.svelte";
+  import GameNews from "./components/GameNews.svelte";
+  import StatsPage from "./components/StatsPage.svelte";
+  import BigPicture from "./components/BigPicture.svelte";
+  import StarRating from "./components/StarRating.svelte";
+  import LaunchOptionsForm from "./components/LaunchOptionsForm.svelte";
+  import { moveQueued, queuePosition, queuedGames, toggleQueued } from "./lib/play-queue";
   import WebPageBar from "./components/WebPageBar.svelte";
   import {
     createVersionResolver,
@@ -263,11 +271,12 @@
     sourceFilter = $state(""),
     activitySource = $state<ActivitySource>("all"),
     statusFilter = $state(""),
+    ratingFilter = $state(0),
     homeShelfFilter = $state<string | null>(null),
     sort = $state("title"),
     scopedSort = $state("home-activity"),
     showFilters = $state(false);
-  let page = $state<"home" | "library" | "sources" | "settings" | "setup">(
+  let page = $state<"home" | "library" | "sources" | "settings" | "setup" | "stats">(
       "home",
     ),
     selectedId = $state<string | null>(null),
@@ -289,6 +298,7 @@
       | "artwork"
       | "grouping"
       | "jump-group"
+      | "launch"
       | "tags"
       | null
     >(null),
@@ -399,11 +409,12 @@
     shouldFetch: (g, p) =>
       p === "achievements" ||
       p === "retroachievements" ||
+      p === "news" ||
       explicitMetadata(g, p) ||
       manualMetadata.allows(g, p) ||
       needsDiscovery(g, p),
     started: (g, p) => {
-      if (p === "achievements" || p === "retroachievements") return;
+      if (p === "achievements" || p === "retroachievements" || p === "news") return;
       manualMetadata.started(g, p);
       const current = gameIndex.get(g.id);
       if (!current) return;
@@ -444,6 +455,8 @@
             explicitMetadata(game, provider)) &&
           libraryResourceEnabled(game, provider)
         );
+      if (provider === "news")
+        return selectedId === game.id && game.copies.some((c) => c.source === "steam");
       if (provider === "retroachievements")
         return (
           selectedId === game.id &&
@@ -699,9 +712,12 @@
       ?.gameIds.some((id) => gameIndex.has(id)) ?? false,
   );
   let browsingActivity = $derived(homeShelfFilter === "activity");
-  let browsingOrderedShelf = $derived(browsingActivity || homeShelfFilter === "added");
+  let browsingOrderedShelf = $derived(
+    browsingActivity || homeShelfFilter === "added" || homeShelfFilter === "queue",
+  );
   const homeShelfSorts: Record<string, string> = {
     activity: "home-activity",
+    queue: "queue",
     added: "added",
     released: "year",
     short: "hltb-asc",
@@ -753,6 +769,10 @@
       scope = presentedGames.filter((g) => members.has(g.id));
     }
     if (statusFilter) scope = scope.filter((g) => g.status === statusFilter);
+    if (ratingFilter)
+      scope = scope.filter((g) =>
+        ratingFilter < 0 ? !g.userRating : (g.userRating ?? 0) >= ratingFilter,
+      );
     return matchGames(
       scope,
       filter,
@@ -825,15 +845,58 @@
       homeCollectionGames,
     ),
   );
+  let queue = $derived(settings.extras?.queue ?? []);
+  let queueShelf = $derived(queuedGames(queue, homeGames, (id) => versionsIndex.members(id)));
   let homeShelves = $derived(
     orderHomeShelves(
-      defaultHomeShelves,
+      queueShelf.length
+        ? [
+            { id: "queue", title: "Play Next", description: "Your lined-up games, in order", games: queueShelf },
+            ...defaultHomeShelves,
+          ]
+        : defaultHomeShelves,
       settings.homeRowOrder,
     ),
   );
   let homeOrderChanged = $derived(
-    homeShelves.some((shelf, index) => shelf !== defaultHomeShelves[index]),
+    homeShelves
+      .filter((shelf) => shelf.id !== "queue")
+      .some((shelf, index) => shelf !== defaultHomeShelves[index]),
   );
+  function showStats() {
+    closeModal();
+    selectedId = null;
+    page = "stats";
+    window.history.replaceState({}, "");
+  }
+  let bigPicture = $state(false);
+  let bigPictureView = $state<ReturnType<typeof BigPicture>>();
+  let bigPictureShelves = $derived.by(() => {
+    if (!bigPicture) return [];
+    const pick = (id: string) => homeShelves.find((s) => s.id === id);
+    const all = [...homeGames].sort((a, b) => a.title.localeCompare(b.title));
+    return [
+      pick("queue"),
+      pick("playing"),
+      { id: "recent", title: "Recent", games: (pick("activity")?.games ?? []).slice(0, 40) },
+      { id: "favorites", title: "Favorites", games: all.filter((g) => g.favorite) },
+      { id: "installed", title: "Installed", games: all.filter((g) => preferredCopy(g)?.installed) },
+      { id: "all", title: "All games", games: all },
+    ].filter((s): s is NonNullable<typeof s> => !!s);
+  });
+  function setBigPicture(on: boolean) {
+    if (on === bigPicture || (on && !ready)) return;
+    if (on) {
+      closeModal();
+      overlay = null;
+      contextMenu = null;
+    }
+    bigPicture = on;
+    if (api.desktop)
+      void invoke("set_fullscreen", { on }).catch((e) =>
+        notify(`Full screen could not change: ${e}`, true),
+      );
+  }
   function showHome() {
     selectedId = null;
     page = "home";
@@ -1592,6 +1655,100 @@
       () => setFlag(g.id, "hidden", !value),
     );
   }
+  const versionIds = (id: string) => versionsIndex.members(id).map((g) => g.id);
+  function rateGame(id: string, userRating: number | undefined) {
+    const ids = new Set(versionIds(id));
+    games = games.map((g) => (ids.has(g.id) ? { ...g, userRating } : g));
+    persist();
+  }
+  function toggleQueue(game: Game) {
+    const ids = versionIds(game.id);
+    const adding = queuePosition(queue, ids) < 0;
+    const before = [...queue];
+    setExtras({ queue: toggleQueued(queue, ids, game.id) });
+    notify(
+      adding ? `${game.title} added to Play Next.` : `${game.title} removed from Play Next.`,
+      false,
+      () => setExtras({ queue: before }),
+    );
+  }
+  function queueActions(game: Game) {
+    const ids = versionIds(game.id);
+    const queued = queuePosition(queue, ids) >= 0;
+    const exists = (id: string) => gameIndex.has(id);
+    const move = (delta: -1 | 1) => () => setExtras({ queue: moveQueued(queue, ids, delta, exists) });
+    return [
+      { id: "queue", label: queued ? "Remove from Play Next" : "Add to Play Next", run: () => toggleQueue(game) },
+      ...(queued
+        ? [
+            { id: "queue-up", label: "Play sooner", run: move(-1) },
+            { id: "queue-down", label: "Play later", run: move(1) },
+          ]
+        : []),
+    ];
+  }
+  function menuActions(game: Game) {
+    const copy = preferredCopy(game);
+    return [
+      ...queueActions(game),
+      ...(copy?.source === "manual" && !demoMode
+        ? [
+            {
+              id: "launch-options",
+              label: "Launch options…",
+              run: () => {
+                if (selectedId !== game.id) openGame(game);
+                openModal("launch");
+              },
+            },
+          ]
+        : []),
+    ];
+  }
+  async function saveLaunchOptions(gameId: string, copyId: string, executable: string, args: string) {
+    const [path, folder] = await invoke<[string, string | null]>("check_manual_launch", {
+      executable,
+      arguments: args,
+    });
+    const game = gameIndex.get(gameId);
+    if (!game?.copies.some((c) => c.id === copyId && c.source === "manual")) return;
+    updateGame(gameId, {
+      copies: game.copies.map((c) =>
+        c.id === copyId
+          ? { ...c, executable: path, installPath: folder ?? undefined, arguments: args.trim() || undefined, installed: true, available: true }
+          : c,
+      ),
+    });
+    closeModal();
+    notify("Launch options saved.");
+  }
+  async function backupLibrary(restore: boolean) {
+    if (busy || !ready || demoMode) return;
+    busy = "backup";
+    try {
+      clearTimeout(notesSaveTimer);
+      persist();
+      await persistence;
+      // Nothing may save the old library over a restored one.
+      if (restore) ready = false;
+      const count = await invoke<number | null>(restore ? "restore_backup" : "export_backup");
+      if (count === null) return;
+      if (restore) {
+        enrichmentQueue.clear();
+        await loadLibrary();
+      }
+      notify(
+        restore
+          ? `Restored ${count} games from your backup.`
+          : `Backup saved with ${count} games.`,
+      );
+    } catch (e) {
+      notify(String(e), true);
+    } finally {
+      busy = "";
+      if (restore && !loadError) ready = true;
+    }
+  }
   function persistFlags(updates: api.GameFlagsUpdate[]) {
     if (demoMode || !ready) return;
     saveStatus = "saving";
@@ -1994,6 +2151,7 @@
     sourceFilter = "";
     activitySource = "all";
     statusFilter = "";
+    ratingFilter = 0;
     window.history.replaceState({}, "");
   }
   function searchFullLibrary() {
@@ -2008,6 +2166,7 @@
     sourceFilter = "";
     activitySource = "all";
     statusFilter = "";
+    ratingFilter = 0;
     installedOnly = false;
     searchInput?.focus();
   }
@@ -2277,7 +2436,7 @@
     if (!modal && dialog?.open) dialog.close();
   });
   $effect(() => {
-    applyTheme(document.documentElement, settings.theme);
+    applyTheme(document.documentElement, settings.theme, settings.extras?.accent);
   });
   $effect(() => {
     void filter;
@@ -2372,7 +2531,12 @@
     });
   }
   function keyboard(e: KeyboardEvent) {
-    if (e.defaultPrevented || libraryMutation || launching) return;
+    if (e.defaultPrevented || libraryMutation || launching || bigPicture) return;
+    if (e.key === "F11") {
+      e.preventDefault();
+      setBigPicture(true);
+      return;
+    }
     if (modal === "screenshot") {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
@@ -2954,6 +3118,10 @@
   const coverSelector = ".cover-button";
   function padAction(action: PadAction) {
     if (launching || libraryMutation) return;
+    if (bigPicture) {
+      bigPictureView?.pad(action);
+      return;
+    }
     const focused = document.activeElement as HTMLElement | null;
     const open = document.querySelector<HTMLDialogElement>("dialog[open]");
     if (action === "back") {
@@ -3035,6 +3203,54 @@
     ];
     return () => stops.forEach((stop) => void stop.then((off) => off()).catch(() => {}));
   });
+  $effect(() => {
+    if (!ready || demoMode || settings.extras?.startPage !== "last") return;
+    if (page !== "home" && page !== "library") return;
+    const view = { page, filter: page === "library" ? filter : "all" };
+    untrack(() => {
+      const old = settings.extras?.lastView;
+      if (old?.page !== view.page || old.filter !== view.filter) setExtras({ lastView: view });
+    });
+  });
+  function quickCommands() {
+    const go = (id: string, label: string, run: () => void, keywords = "") => ({ id, label, run, keywords });
+    return [
+      go("home", "Go to Home", showHome),
+      go("library", "Open Library", () => navigate("all"), "games all"),
+      go("recent", "Recently played", () => navigate("recent")),
+      go("favorites", "Favorites", () => navigate("favorites")),
+      go("hidden", "Hidden games", () => navigate("hidden")),
+      go("stats", "Stats", showStats, "playtime hours year review backlog"),
+      go("big", "Big picture mode", () => setBigPicture(true), "full screen controller tv couch"),
+      go("sources", "Sources", showSources, "accounts stores connect sync"),
+      go("settings", "Settings", showSettings, "options preferences theme"),
+      go("scan", "Scan for games", () => void scan(), "refresh installed"),
+      go("add", "Add game", () => openModal("add"), "manual emulated"),
+      go("random", "Pick something to play", () => { navigate("all"); void tick().then(pickForMe); }, "random surprise"),
+      go("shortcuts", "Keyboard shortcuts", () => void tick().then(() => (overlay = "shortcuts")), "help keys"),
+      ...resolvedCollections.map((c) =>
+        go(`collection:${c.id}`, `Collection: ${c.name}`, () => navigate(`collection:${c.id}`)),
+      ),
+    ];
+  }
+  let openedStartPage = false;
+  function openStartPage() {
+    if (openedStartPage) return;
+    openedStartPage = true;
+    const choice = settings.extras?.startPage;
+    const last = settings.extras?.lastView;
+    if (choice === "library") navigate("all");
+    else if (choice === "last" && last?.page === "library") {
+      // A removed collection or store falls back to the whole library.
+      const known =
+        ["all", "recent", "favorites", "hidden"].includes(last.filter) ||
+        (isCollectionFilter(last.filter)
+          ? collections.some((c) => `collection:${c.id}` === last.filter)
+          : games.some((g) => g.copies.some((c) => c.source === last.filter)));
+      navigate(known ? (last.filter as Filter) : "all");
+    } else return;
+    installedOnly = settings.startInstalled && filter !== "hidden";
+  }
   let announcedVersion = false;
   $effect(() => {
     if (!ready || launching || demoMode || !api.desktop || !appVersion || announcedVersion) return;
@@ -3350,6 +3566,7 @@
         if (epoch !== libraryEpoch) return;
       }
       ready = true;
+      openStartPage();
       if (dirtyEnrichment.size || dirtyMetadataAttempts.size)
         enrichmentSaveTimer = setTimeout(flushEnrichment, 1000);
       if (api.desktop) {
@@ -3567,6 +3784,9 @@
             size={14}
           /></button
         >{/if}
+      <button class:nav-active={page === "stats"} disabled={!ready} onclick={showStats}
+        ><ChartColumn size={17} />Stats</button
+      >
       <button class:nav-active={page === "sources"} onclick={showSources}
         ><Link2 size={17} />Sources</button
       >
@@ -3623,7 +3843,9 @@
                   ? "Settings"
                   : page === "sources"
                     ? "Sources"
-                    : title}</span
+                    : page === "stats"
+                      ? "Stats"
+                      : title}</span
         >
       </div>
       {#if webPage}
@@ -3640,6 +3862,13 @@
             title="Search your games (/)"
             onclick={focusLibrarySearch}><Search size={17} /></button
           >{/if}
+        <button
+          class="icon-button"
+          aria-label="Big picture mode"
+          title="Big picture mode (F11)"
+          disabled={!ready}
+          onclick={() => setBigPicture(true)}><Tv size={17} /></button
+        >
         <button
           class="icon-button"
           aria-label="Refresh installed games"
@@ -3742,6 +3971,16 @@
             </details>{/if}
         </div>
       </main>
+    {:else if page === "stats"}
+      <StatsPage
+        games={collapsedBrowsable}
+        members={(id) => versionsIndex.members(id)}
+        demo={demoMode}
+        onopen={(game) => {
+          page = "library";
+          openGame(game);
+        }}
+      />
     {:else if page === "settings"}
       <main class="settings-page" aria-labelledby="settings-page-title">
         <div class="settings-page-heading">
@@ -3773,6 +4012,42 @@
             >
               <h2>Appearance & library</h2>
               <ThemePicker value={settings.theme} onchange={setTheme} />
+              <div class="setting-row">
+                <div>
+                  <strong>Accent color</strong>
+                  <p>Use your own highlight color with any theme.</p>
+                </div>
+                <div class="accent-control">
+                  {#if settings.extras?.accent}<button
+                      class="text-button"
+                      onclick={() => setExtras({ accent: undefined })}>Reset</button
+                    >{/if}
+                  <input
+                    type="color"
+                    aria-label="Accent color"
+                    value={settings.extras?.accent ?? resolveTheme(settings.theme).colors[8]}
+                    onchange={(event) => setExtras({ accent: event.currentTarget.value })}
+                  />
+                </div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Open the app on</strong>
+                  <p>Choose the page you see first.</p>
+                </div>
+                <select
+                  aria-label="Open the app on"
+                  value={settings.extras?.startPage ?? "home"}
+                  onchange={(event) =>
+                    setExtras({
+                      startPage: event.currentTarget.value as "home" | "library" | "last",
+                    })}
+                >
+                  <option value="home">Home</option>
+                  <option value="library">Library</option>
+                  <option value="last">Where I left off</option>
+                </select>
+              </div>
               <div class="setting-row">
                 <div>
                   <strong>Compact library</strong>
@@ -3855,6 +4130,27 @@
                 />
               </div>
 
+              <div class="setting-row">
+                <div>
+                  <strong>Backup</strong>
+                  <p>
+                    Save games, notes, ratings, collections and play history to a
+                    file. Accounts and keys are not included.
+                  </p>
+                </div>
+                <div class="accent-control">
+                  <button
+                    class="secondary-button"
+                    disabled={!api.desktop || demoMode || !!busy}
+                    onclick={() => void backupLibrary(false)}>Back up</button
+                  >
+                  <button
+                    class="secondary-button"
+                    disabled={!api.desktop || demoMode || !!busy}
+                    onclick={() => void backupLibrary(true)}>Restore</button
+                  >
+                </div>
+              </div>
               <DesktopSettings
                 extras={settings.extras ?? {}}
                 onchange={setExtras}
@@ -4117,6 +4413,7 @@
                   onuninstall={() => void prepareUninstall(selected!)}
                   uninstallUnavailable={uninstallUnavailable(selected)}
                   gameId={selected.id}
+                  actions={menuActions(selected)}
                   onbanish={demoMode
                     ? undefined
                     : () => requestBanish([selected!.id])}
@@ -4194,6 +4491,13 @@
                   ? () => void refreshSteamHistory(true)
                   : undefined}
               />
+              {#if selected.copies.some((c) => c.source === "steam")}<GameNews
+                  game={selected}
+                  busy={enrichmentProgress.active.some(
+                    (j) => j.provider === "news" && j.title === selected?.title,
+                  )}
+                  onopen={(url) => void openResource(url)}
+                />{/if}
               {#key identity(selected, achievementProvider, achievementRevision)}
                 <Achievements
                   game={selected}
@@ -4283,6 +4587,12 @@
                   ></select
                 ></label
               >
+              <div class="fact">
+                <span>Your rating</span><StarRating
+                  value={selected.userRating}
+                  onchange={(value) => rateGame(selected!.id, value)}
+                />
+              </div>
               <div class="fact">
                 <span>Availability</span><strong
                   >{copy?.installed ? "Installed" : "Not installed"}</strong
@@ -4517,7 +4827,7 @@
                   sort = settings.librarySort = value;
                   persistSettings();
                 }}
-                >{#if browsingActivity}<option value="home-activity">Recent Activity order</option>{/if}{#each sortOptions as [value, label]}<option {value}
+                >{#if browsingActivity}<option value="home-activity">Recent Activity order</option>{/if}{#if homeShelfFilter === "queue"}<option value="queue">Play Next order</option>{/if}{#each sortOptions as [value, label]}<option {value}
                     >{label}</option
                   >{/each}</select
               ><ChevronDown size={12} />
@@ -4540,6 +4850,14 @@
                 ><option value="">Any progress</option><option value="playing">Playing</option
                 ><option value="on-hold">On hold</option><option value="unplayed">Not started</option
                 ><option value="completed">Completed</option></select
+              ></label
+            >
+            <label
+              >Your rating<select aria-label="Filter by your rating" bind:value={ratingFilter}
+                ><option value={0}>Any</option><option value={5}>5 stars</option><option
+                  value={4}>4 stars and up</option
+                ><option value={3}>3 stars and up</option><option value={-1}>Not rated</option
+                ></select
               ></label
             >
             <div class="tag-filter-control">
@@ -4567,17 +4885,18 @@
                     (settings.comfortableLibrary ? 1 : 0.75),
                 )}px</span
               ></label
-            >{#if tagFilter || sourceFilter || statusFilter || activitySource !== "all"}<button
+            >{#if tagFilter || sourceFilter || statusFilter || ratingFilter || activitySource !== "all"}<button
                 class="text-button"
                 onclick={() => {
                   tagFilter = "";
                   sourceFilter = "";
                   statusFilter = "";
+    ratingFilter = 0;
                   activitySource = "all";
                 }}>Clear filters<X size={13} /></button
               >{/if}
           </div>
-        {:else if sourceFilter || tagFilter || statusFilter}
+        {:else if sourceFilter || tagFilter || statusFilter || ratingFilter}
           {#snippet activeFilter(label: string, value: string, clear: () => void)}
             <button
               aria-label={`Remove ${label.toLowerCase()} filter: ${value}`}
@@ -4593,6 +4912,9 @@
           <div class="active-filters" role="group" aria-label="Active filters">
             {#if sourceFilter}
               {@render activeFilter("Source", sourceNames[sourceFilter as Source] ?? sourceFilter, () => (sourceFilter = ""))}
+            {/if}
+            {#if ratingFilter}
+              {@render activeFilter("Your rating", ratingFilter < 0 ? "Not rated" : `${ratingFilter}+ stars`, () => (ratingFilter = 0))}
             {/if}
             {#if statusFilter}
               {@render activeFilter("Progress", statusFilter === "unplayed" ? "Not started" : statusFilter === "on-hold" ? "On hold" : statusFilter === "playing" ? "Playing" : "Completed", () => (statusFilter = ""))}
@@ -4690,7 +5012,7 @@
             <LoaderCircle size={28} class="spin" />
             <h2>Opening your library</h2>
           </div>{:else if !filtered.length}
-            {@const hasViewFilters = !!(tagFilter || sourceFilter || statusFilter || installedOnly || activitySource !== "all")}
+            {@const hasViewFilters = !!(tagFilter || sourceFilter || statusFilter || ratingFilter || installedOnly || activitySource !== "all")}
             {@const canSearchFull = !!(
               games.length && queryWords.length &&
               (filter !== "all" || homeShelfFilter)
@@ -4878,13 +5200,22 @@
   <GameMenu
     gameId={contextGame.id}
     batchCount={contextActionIds.length}
+    actions={contextMenu.slot ? [] : menuActions(contextGame)}
     onbanish={demoMode ? undefined : () => requestBanish(contextActionIds)}
     onfavorite={contextActionIds.length > 1
       ? () => bulkFlag(contextActionIds, "favorite", true)
-      : undefined}
+      : () => favorite(contextGame!)}
     onhide={contextActionIds.length > 1
       ? () => bulkFlag(contextActionIds, "hidden", true)
-      : undefined}
+      : () => hideGame(contextGame!)}
+    favoriteLabel={contextActionIds.length <= 1 && contextGame.favorite
+      ? "Remove from Favorites"
+      : "Add to Favorites"}
+    hideLabel={contextActionIds.length > 1
+      ? "Hide games"
+      : contextGame.hidden
+        ? "Unhide game"
+        : "Hide game"}
     collections={resolvedCollections}
     onaddtocollection={demoMode
       ? undefined
@@ -4940,7 +5271,9 @@
         {:else if modal === "jump-group"}
           Jump to group
         {:else}
-          {modal === "banished"
+          {modal === "launch"
+          ? (selected?.title ?? "Launch options")
+          : modal === "banished"
           ? "Banished games"
           : modal === "banish"
             ? "Banish games"
@@ -5131,6 +5464,16 @@
           </div>
         </form>
       {/if}
+    {:else if modal === "launch" && selected && preferredCopy(selected)?.source === "manual"}
+      {@const copy = preferredCopy(selected)!}
+      {#key versionKey(selected.id, copy.id)}
+        <LaunchOptionsForm
+          {copy}
+          onbrowse={api.chooseExecutable}
+          onsave={(executable, args) => saveLaunchOptions(selected!.id, copy.id, executable, args)}
+          oncancel={closeModal}
+        />
+      {/key}
     {:else if modal === "emulation" && selected && preferredCopy(selected)?.emulation}
       {@const copy = preferredCopy(selected)!}
       {@const emu = copy.emulation!}
@@ -5390,8 +5733,24 @@
       </div>{/if}
   {/if}
 </dialog>
+{#if bigPicture}<BigPicture
+    bind:this={bigPictureView}
+    shelves={bigPictureShelves}
+    music={settings.extras?.bigPictureMusic !== false}
+    message={toast}
+    busy={!!busy}
+    onmusic={(bigPictureMusic) => setExtras({ bigPictureMusic })}
+    onplay={(game) => void launch(game)}
+    onopen={(game) => {
+      setBigPicture(false);
+      page = "library";
+      openGame(game);
+    }}
+    onclose={() => setBigPicture(false)}
+  />{/if}
 {#if overlay === "quick"}<QuickLauncher
     games={collapsedBrowsable}
+    commands={quickCommands()}
     onplay={launch}
     onopen={(game) => {
       if (page !== "home" && page !== "library") page = "library";

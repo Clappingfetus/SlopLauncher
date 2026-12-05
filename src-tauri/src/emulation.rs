@@ -324,6 +324,7 @@ fn copy_for(p: &Profile, path: &str, id: String) -> Result<Copy, String> {
         available: Some(true),
         ownership: None,
         store_page: None,
+        arguments: None,
         emulation: Some(EmulatedCopy {
             retro_achievements_game_id: None,
             platform: p.platform.clone(),

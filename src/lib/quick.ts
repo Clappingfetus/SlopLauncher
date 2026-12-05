@@ -36,3 +36,21 @@ export function pickRandom(games: Game[], installed: (game: Game) => boolean, la
   let roll = random() * pool.reduce((sum, game) => sum + weight(game), 0);
   return pool.find((game) => (roll -= weight(game)) < 0) ?? pool[pool.length - 1];
 }
+
+export interface Command {
+  id: string;
+  label: string;
+  keywords?: string;
+  run: () => void;
+}
+/** Commands appear once you type; every typed word must start a word in one. */
+export function commandMatches(commands: Command[], query: string, limit = 5): Command[] {
+  const typed = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (!typed.length) return [];
+  return commands
+    .filter((command) => {
+      const words = `${command.label} ${command.keywords ?? ""}`.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u);
+      return typed.every((part) => words.some((word) => word.startsWith(part)));
+    })
+    .slice(0, limit);
+}

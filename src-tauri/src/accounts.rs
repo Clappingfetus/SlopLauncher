@@ -682,6 +682,7 @@ fn owned_game(source: &str, id: &str, title: &str, a: &Account) -> Game {
             available: None,
             store_page: None,
             emulation: None,
+            arguments: None,
             ownership: Some(crate::Ownership {
                 account_id: a.account_id.clone(),
                 verified_at: now(),
@@ -705,6 +706,7 @@ fn owned_game(source: &str, id: &str, title: &str, a: &Account) -> Game {
         released_at: None,
         status: "unplayed".into(),
         notes: String::new(),
+        user_rating: None,
         added_at: now(),
         last_played: None,
         steam_activity:None,

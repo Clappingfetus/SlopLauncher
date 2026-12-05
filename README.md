@@ -43,6 +43,7 @@ Underneath the vibes are actual tests, a Rust backend, and an ongoing campaign a
 | Manual games and experimental emulator profiles | HowLongToBeat **Main + Extras** sorting |
 | Game details, artwork controls, and contextual actions | Consensus ratings, score ranges, and automatic rating groups |
 | Compact covers, themes, keyboard and controller navigation | A dedicated Hidden Games view with duplicate grouping |
+| Big picture mode for the couch, with ambient menu music | Play Next queue, star ratings and a Stats page |
 
 ### Your sources, together
 
@@ -84,7 +85,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.10.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.10.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.11.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.11.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -134,12 +135,12 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 ## Recent changes
 
-- Ctrl+K opens a quick launcher from any page, and ? lists every shortcut. Arrow keys and controllers move around covers.
-- Play shows when a game is launching or running, and time played is tracked on this PC where possible.
-- Back and forward work everywhere, and you can filter and group by progress.
-- The window remembers its place, with optional tray, start with Windows and minimize on launch.
+- Big picture mode: a full-screen controller view with an animated opening and quiet menu music.
+- Play Next queue, star ratings, a Stats page, and library backup and restore.
+- Ctrl+K commands, a choice of start page, your own accent color, and launch arguments for manual games.
+- Steam news on game pages, and a hover shine that shows over real box art.
 
-Read the [v0.10.0 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.11.0 changelog](CHANGELOG.md) for the complete release notes.
 
 ## Contributors
 

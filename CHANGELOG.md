@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.11.0 · December 4, 2026
+
+### Big picture mode
+
+- A full-screen, controller-first view with an animated opening and quiet ambient menu music. Open it from the top bar, **Ctrl+K** or **F11**. The normal layout is unchanged.
+
+### Your library
+
+- **Play Next**: line games up in order, with its own Home shelf.
+- Rate games with one to five stars, then sort and filter by your rating.
+- A **Stats** page shows time played, most played, hours per month, your backlog and the year so far. Monthly figures start with this version.
+- Sort by time played.
+- **Back up** and **Restore** games, notes, ratings, collections and play history from Settings. Accounts and keys are never included.
+
+### Everyday use
+
+- Favorite and Hide are in the right-click menu for a single game.
+- **Ctrl+K** also runs commands, such as Settings, a scan or opening a collection.
+- Choose the page the app opens on, and your own accent color.
+- Change a manually added game's program and launch arguments.
+- Steam copies show recent developer news on their details page.
+- The light sweep across a hovered cover now shows up over real box art.
+
+[Compare v0.10.0 and v0.11.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.10.0...v0.11.0).
+
 ## v0.10.0 · December 4, 2026
 
 ### Play

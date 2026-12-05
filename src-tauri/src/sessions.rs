@@ -1,7 +1,7 @@
 //! Times play sessions by watching for processes that run from a launched game's
 //! own folder. Store clients that start games elsewhere are simply not timed.
 use crate::{err, now, AppState, Game};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -111,6 +111,43 @@ fn running(_: &Target) -> bool {
     false
 }
 
+/// Seconds played per game per local day, for the stats page.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayDay {
+    pub game_id: String,
+    pub day: String,
+    pub seconds: u64,
+}
+
+pub fn setup_schema(db: &rusqlite::Connection) -> Result<(), String> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS play_log(game_id TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(game_id,day));")
+        .map_err(err)
+}
+
+pub fn log(db: &rusqlite::Connection) -> Result<Vec<PlayDay>, String> {
+    let mut query = db
+        .prepare("SELECT game_id,day,seconds FROM play_log ORDER BY day")
+        .map_err(err)?;
+    let rows = query
+        .query_map([], |r| {
+            Ok(PlayDay {
+                game_id: r.get(0)?,
+                day: r.get(1)?,
+                seconds: r.get::<_, i64>(2)?.max(0) as u64,
+            })
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+
+#[tauri::command]
+pub fn play_log(state: tauri::State<'_, AppState>) -> Result<Vec<PlayDay>, String> {
+    log(&*state.db.lock().map_err(err)?)
+}
+
 /// Adds time to the saved game without rewriting anything else about it.
 pub fn add_time(db: &rusqlite::Connection, game_id: &str, seconds: u64, new_session: bool) -> Result<Option<Value>, String> {
     let raw = db.query_row(
@@ -133,6 +170,13 @@ pub fn add_time(db: &rusqlite::Connection, game_id: &str, seconds: u64, new_sess
         rusqlite::params![game_id, next.to_string()],
     )
     .map_err(err)?;
+    if seconds > 0 {
+        db.execute(
+            "INSERT INTO play_log(game_id,day,seconds)VALUES(?1,date('now','localtime'),?2) ON CONFLICT(game_id,day) DO UPDATE SET seconds=seconds+excluded.seconds",
+            rusqlite::params![game_id, seconds as i64],
+        )
+        .map_err(err)?;
+    }
     Ok(Some(next))
 }
 
@@ -218,6 +262,8 @@ mod tests {
         assert_eq!(total["sessionCount"], 1);
         let raw: String = db.query_row("SELECT data FROM games WHERE id='g'", [], |r| r.get(0)).unwrap();
         assert!(raw.contains("keep"));
+        let days = log(&db).unwrap();
+        assert_eq!((days.len(), days[0].seconds), (1, 90));
         assert!(add_time(&db, "missing", 5, true).unwrap().is_none());
     }
 }

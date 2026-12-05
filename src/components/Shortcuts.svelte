@@ -7,6 +7,7 @@
     ["Anywhere", [
       ["Ctrl K", "Quick launcher"],
       ["/", "Search the library"],
+      ["F11", "Big picture mode"],
       ["Alt ← / →", "Back and forward (also mouse side buttons)"],
       ["Esc", "Close or go back"],
       ["?", "This list"],

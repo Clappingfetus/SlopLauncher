@@ -32,6 +32,8 @@ export interface Copy {
   ownership?: { accountId: string; verifiedAt: number };
   storePage?: StorePage;
   emulation?: EmulatedCopy;
+  /** Extra command line for a manually added program. */
+  arguments?: string;
 }
 export interface StorePage {
   source: Source;
@@ -65,6 +67,8 @@ export interface Game {
   hiddenUpdatedAt?: number;
   status: "unplayed" | "playing" | "completed" | "on-hold";
   notes: string;
+  /** The person's own 1-5 rating. */
+  userRating?: number;
   addedAt: number;
   /** Legacy local play activity. Steam snapshots never overwrite this field. */
   lastPlayed?: number;
@@ -115,6 +119,7 @@ export interface ArtworkChoice extends ArtworkAsset {
 export const providerIds = [
   "retroachievements",
   "achievements",
+  "news",
   "steam",
   "pcgw",
   "hltb",
@@ -140,6 +145,7 @@ export interface ReviewRating {
   platform?: string;
 }
 export interface ProviderData {
+  news?: { id: string; title: string; url: string; date: number; summary: string }[];
   rating?: ReviewRating;
   reviewLinks?: { metacritic?: string; opencritic?: string };
   achievements?: AchievementData;
@@ -236,6 +242,12 @@ export interface InterfaceExtras {
   tray?: boolean;
   controller?: boolean;
   seenVersion?: string;
+  startPage?: "home" | "library" | "last";
+  lastView?: { page: "home" | "library"; filter: string };
+  accent?: string;
+  /** Game ids lined up to play next. */
+  queue?: string[];
+  bigPictureMusic?: boolean;
 }
 export interface Settings {
   extras?: InterfaceExtras;

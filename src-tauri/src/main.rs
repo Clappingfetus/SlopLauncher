@@ -8,6 +8,7 @@ mod ratings;
 mod achievements;
 mod retroachievements;
 mod artwork;
+mod backup;
 mod collections;
 mod desktop;
 mod discovery;
@@ -17,6 +18,7 @@ mod game_files;
 mod grouping;
 mod installers;
 mod itch;
+mod news;
 mod nexus;
 mod providers;
 mod screenscraper;
@@ -62,6 +64,9 @@ pub struct Copy {
     pub store_page: Option<StorePage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulation: Option<emulation::EmulatedCopy>,
+    /// Extra command line for a manually added program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +108,9 @@ pub struct GameRecord<Metadata> {
     pub hidden: bool,
     pub status: String,
     pub notes: String,
+    /// The person's own 1-5 rating.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_rating: Option<u8>,
     pub added_at: u64,
     pub last_played: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -335,6 +343,7 @@ fn db_open(path: &Path) -> Result<Connection, String> {
     banishment::setup(&db)?;
     cover_catalog::setup(&db)?;
     providers::setup_schema(&db)?;
+    sessions::setup_schema(&db)?;
     accounts::setup_schema(&db)?;
     Ok(db)
 }
@@ -556,6 +565,7 @@ fn store_enrichment(games: &[Game], db: &mut Connection) -> Result<(), String> {
                 "pcgw",
                 "hltb",
                 "nexus",
+                "news",
                 "achievements",
                 "retroachievements",
                 "reviews-steam", "reviews-gog", "reviews-metacritic", "reviews-opencritic", "reviews-itch",
@@ -860,6 +870,34 @@ fn validate_exe(path: &str) -> Result<PathBuf, String> {
     }
     p.canonicalize().map_err(err)
 }
+fn valid_arguments(arguments: &str) -> Result<(), String> {
+    if arguments.len() > 2000 || arguments.chars().any(char::is_control) {
+        return Err("Launch options must be one line of up to 2,000 characters.".into());
+    }
+    Ok(())
+}
+/// Passed to the program exactly as a Windows shortcut would; no shell reads them.
+fn add_arguments(command: &mut Command, arguments: Option<&str>) -> Result<(), String> {
+    let Some(arguments) = arguments.map(str::trim).filter(|a| !a.is_empty()) else {
+        return Ok(());
+    };
+    valid_arguments(arguments)?;
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(command, arguments);
+    #[cfg(not(windows))]
+    command.args(arguments.split_whitespace());
+    Ok(())
+}
+/// Checks an edited manual copy and returns the saved form of its path.
+#[tauri::command]
+fn check_manual_launch(executable: String, arguments: String) -> Result<(String, Option<String>), String> {
+    valid_arguments(&arguments)?;
+    let path = validate_exe(&executable)?;
+    Ok((
+        path.to_string_lossy().into(),
+        path.parent().map(|p| p.to_string_lossy().into()),
+    ))
+}
 #[tauri::command]
 fn add_manual(title: String, executable: String, steam_id: Option<u32>) -> Result<Game, String> {
     let title = title.trim();
@@ -884,6 +922,7 @@ fn add_manual(title: String, executable: String, steam_id: Option<u32>) -> Resul
             ownership: None,
             store_page: None,
             emulation: None,
+            arguments: None,
         }],
         cover: steam_id.map(|id| steam_cover(&id.to_string())),
         hero: steam_id.map(|id| steam_hero(&id.to_string())),
@@ -903,6 +942,7 @@ fn add_manual(title: String, executable: String, steam_id: Option<u32>) -> Resul
         released_at: None,
         status: "unplayed".into(),
         notes: String::new(),
+        user_rating: None,
         added_at: now(),
         last_played: None,
         steam_activity:None,
@@ -990,7 +1030,7 @@ async fn send_launch_request(
   "amazon"=>{if !copy.installed{return Err("Install this game in Amazon Games first.".into());}if !discovery::safe_id(&copy.source_id){return Err("Invalid Amazon Games identity".into());}open_uri(&format!("amazon-games://play/{}",copy.source_id))?;},
   "epic"=>{let uri=installers::epic_uri(&copy.source_id, copy.launch_url.as_deref(), copy.installed)?;open_uri(&uri).map_err(|_|"Epic Games Launcher could not open this request. Install the client and sign in, then try again.".to_string())?;if !copy.installed {return Ok("Install request sent to Epic Games. Complete the installer in Epic, then return to SlopLauncher to detect the installation. If the installer does not appear, select the game in Epic's Library.".into());}},
   "gog" if !copy.installed=>{let id=copy.source_id.clone();return tauri::async_runtime::spawn_blocking(move || installers::install_gog(&id)).await.map_err(err)?;},
-  "manual"|"gog"=>{let exe=validate_exe(copy.executable.as_deref().ok_or("This copy needs an executable. Add its .exe through Add game.")?)?;let mut cmd=Command::new(&exe);if let Some(parent)=exe.parent(){cmd.current_dir(parent);}cmd.spawn().map_err(|e|format!("Could not launch {}: {e}",game.title))?;},
+  "manual"|"gog"=>{let exe=validate_exe(copy.executable.as_deref().ok_or("This copy needs an executable. Add its .exe through Add game.")?)?;let mut cmd=Command::new(&exe);if copy.source=="manual"{add_arguments(&mut cmd,copy.arguments.as_deref())?;}if let Some(parent)=exe.parent(){cmd.current_dir(parent);}cmd.spawn().map_err(|e|format!("Could not launch {}: {e}",game.title))?;},
   _=>return Err("This source does not have a launch adapter yet. Add the installed executable as a manual game.".into())
  }
     Ok(if copy.installed {
@@ -1259,6 +1299,11 @@ fn main() {
             choose_executable,
             choose_library_folder,
             add_manual,
+            check_manual_launch,
+            backup::export_backup,
+            backup::restore_backup,
+            sessions::play_log,
+            desktop::set_fullscreen,
             emulation::add_emulated,
             emulation::update_emulated,
             emulation::validate_emulator_profile,
