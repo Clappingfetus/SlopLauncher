@@ -281,7 +281,7 @@
   :root .cover-wrap::before,
   :root .cover-wrap img,
   :root .card-play,
-  :root .cover-button::after {
+  :root:not(.motion) .cover-button::after {
     transition: none !important;
   }
   :root .cover-wrap:hover,

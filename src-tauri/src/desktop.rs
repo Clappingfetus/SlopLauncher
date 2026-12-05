@@ -157,5 +157,8 @@ pub async fn set_start_with_windows(enabled: bool) -> Result<(), String> {
 /// Big picture mode takes the whole screen and gives the window back after.
 #[tauri::command]
 pub fn set_fullscreen(window: tauri::Window, on: bool) -> Result<(), String> {
-    window.set_fullscreen(on).map_err(|e| e.to_string())
+    window.set_fullscreen(on).map_err(|e| e.to_string())?;
+    // Keys and controllers only reach a focused window.
+    let _ = window.set_focus();
+    Ok(())
 }

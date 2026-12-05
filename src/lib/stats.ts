@@ -43,7 +43,20 @@ export function libraryStats(
     days.add(entry.day);
     yearly.set(game, (yearly.get(game) ?? 0) + entry.seconds / 60);
   }
+  const tally = (values: string[]) => {
+    const counts = new Map<string, number>();
+    for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
+  };
   return {
+    total: rows.length,
+    statuses: (["completed", "playing", "on-hold", "unplayed"] as const).map((status) => ({
+      status,
+      count: rows.filter((r) => r.game.status === status).length,
+    })),
+    sources: tally(rows.flatMap((r) => [...new Set((members(r.game.id).length ? members(r.game.id) : [r.game]).flatMap((g) => g.copies.map((c) => c.source)))])),
+    genres: tally(rows.flatMap((r) => r.game.genres)).slice(0, 6),
+    ratings: [5, 4, 3, 2, 1].map((stars) => ({ stars, count: rows.filter((r) => r.game.userRating === stars).length })),
     totalMinutes: played.reduce((sum, r) => sum + r.minutes, 0),
     playedCount: played.length,
     completed: rows.filter((r) => r.game.status === "completed").length,

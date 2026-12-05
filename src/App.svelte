@@ -82,7 +82,7 @@
   import GameLinks from "./components/GameLinks.svelte";
   import GameNews from "./components/GameNews.svelte";
   import StatsPage from "./components/StatsPage.svelte";
-  import BigPicture from "./components/BigPicture.svelte";
+  import BigPicture from "./components/bigpicture/BigPicture.svelte";
   import StarRating from "./components/StarRating.svelte";
   import LaunchOptionsForm from "./components/LaunchOptionsForm.svelte";
   import { moveQueued, queuePosition, queuedGames, toggleQueued } from "./lib/play-queue";
@@ -891,12 +891,63 @@
       overlay = null;
       contextMenu = null;
     }
+    // Game pages inside big picture borrow the selection.
+    selectedId = null;
+    detailsCopyScopeId = null;
+    detailsFromSearch = false;
+    webPage = null;
     bigPicture = on;
     if (api.desktop)
       void invoke("set_fullscreen", { on }).catch((e) =>
         notify(`Full screen could not change: ${e}`, true),
       );
   }
+  let bigPictureGames = $derived(
+    bigPicture ? versionsIndex.collapse(presentedGames) : [],
+  );
+  const bigPictureActions = {
+    open: (id: string | null) => {
+      selectedId = id;
+      detailsCopyScopeId = null;
+      detailsFromSearch = false;
+    },
+    play: (game: Game) => void launch(game),
+    favorite: (game: Game) => favorite(game),
+    hide: (game: Game) => hideGame(game),
+    queue: (game: Game) => toggleQueue(game),
+    rate: (id: string, value: number | undefined) => rateGame(id, value),
+    status: (id: string, status: Game["status"]) => updateGame(id, { status }),
+    collect: (collectionId: string, game: Game, add: boolean) =>
+      add
+        ? addToCollection(game.id, collectionId)
+        : removeFromCollection(collectionId, versionIds(game.id)),
+    link: (url: string) => void openResource(url),
+    scan: () => void scan(),
+    extras: (patch: NonNullable<typeof settings.extras>) => setExtras(patch),
+    theme: (id: ThemeId) => setTheme(id),
+    desktop: (view: "details" | "sources" | "settings" | "add" | "library", game?: Game) => {
+      setBigPicture(false);
+      if (view === "sources") showSources();
+      else if (view === "settings") showSettings();
+      else if (view === "add") openModal("add");
+      else {
+        page = "library";
+        if (view === "details" && game) openGame(game);
+      }
+    },
+    exit: () => setBigPicture(false),
+  };
+  $effect(() => {
+    document.documentElement.classList.toggle("motion", settings.extras?.animations !== false);
+  });
+  let bootedBigPicture = false;
+  $effect(() => {
+    if (!ready || bootedBigPicture) return;
+    bootedBigPicture = true;
+    untrack(() => {
+      if (settings.extras?.bigPicture?.onLaunch) setBigPicture(true);
+    });
+  });
   function showHome() {
     selectedId = null;
     page = "home";
@@ -3149,7 +3200,7 @@
       ];
       const at = page === "home" ? 0 : filter === "recent" ? 2 : filter === "favorites" ? 3 : 1;
       tabs[(at + (action === "next" ? 1 : tabs.length - 1)) % tabs.length]();
-    } else
+    } else if (action === "up" || action === "down" || action === "left" || action === "right")
       moveFocus(
         action,
         selectedId ? ".details-page button, .details-page a" : `${coverSelector}, .shelf-title`,
@@ -5736,17 +5787,18 @@
 {#if bigPicture}<BigPicture
     bind:this={bigPictureView}
     shelves={bigPictureShelves}
-    music={settings.extras?.bigPictureMusic !== false}
+    games={bigPictureGames}
+    collections={resolvedCollections}
+    detail={selected}
+    members={(id) => versionsIndex.members(id)}
+    {queue}
+    {settings}
+    revision={providers.revision}
+    {achievementRevision}
     message={toast}
     busy={!!busy}
-    onmusic={(bigPictureMusic) => setExtras({ bigPictureMusic })}
-    onplay={(game) => void launch(game)}
-    onopen={(game) => {
-      setBigPicture(false);
-      page = "library";
-      openGame(game);
-    }}
-    onclose={() => setBigPicture(false)}
+    demo={demoMode}
+    actions={bigPictureActions}
   />{/if}
 {#if overlay === "quick"}<QuickLauncher
     games={collapsedBrowsable}

@@ -85,7 +85,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.11.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.11.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.12.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.12.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -135,12 +135,11 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 ## Recent changes
 
-- Big picture mode: a full-screen controller view with an animated opening and quiet menu music.
-- Play Next queue, star ratings, a Stats page, and library backup and restore.
-- Ctrl+K commands, a choice of start page, your own accent color, and launch arguments for manual games.
-- Steam news on game pages, and a hover shine that shows over real box art.
+- Big picture mode is rebuilt: its own game pages, library, search, stats and settings, made for a controller.
+- A redesigned Stats page.
+- The opening animation and cover shine work when Windows animation effects are off.
 
-Read the [v0.11.0 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.12.0 changelog](CHANGELOG.md) for the complete release notes.
 
 ## Contributors
 

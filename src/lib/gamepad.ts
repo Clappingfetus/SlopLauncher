@@ -1,8 +1,8 @@
-export type PadAction = "up" | "down" | "left" | "right" | "accept" | "back" | "play" | "search" | "previous" | "next" | "menu";
+export type PadAction = "up" | "down" | "left" | "right" | "accept" | "back" | "play" | "search" | "previous" | "next" | "menu" | "pageup" | "pagedown" | "view";
 // Standard mapping: A, B, X, Y, bumpers, Start and the d-pad.
 const buttons: [number, PadAction][] = [
   [0, "accept"], [1, "back"], [2, "play"], [3, "search"], [4, "previous"], [5, "next"],
-  [9, "menu"], [12, "up"], [13, "down"], [14, "left"], [15, "right"],
+  [6, "pageup"], [7, "pagedown"], [8, "view"], [9, "menu"], [12, "up"], [13, "down"], [14, "left"], [15, "right"],
 ];
 
 /** Polls controllers while one is connected; directions repeat when held. */

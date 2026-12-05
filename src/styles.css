@@ -2413,9 +2413,10 @@ form label > .optional {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  /* Big picture mode and the cover shine follow the app's own animation switch. */
+  *:not(.big-picture, .big-picture *),
+  *:not(.big-picture, .big-picture *)::before,
+  *:not(.big-picture, .big-picture *, :root.motion .cover-button)::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;

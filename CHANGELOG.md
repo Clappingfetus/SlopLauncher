@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.12.0 · December 5, 2026
+
+### Big picture mode, rebuilt
+
+- Home, Library, Search, Stats and Settings, with animated movement between them.
+- Choosing a game opens a game page made for the TV: play, favorite, rate, set progress, collections, screenshots, achievements, news, notes and links.
+- Clearer controller navigation with on-screen button hints, an options menu, and an on-screen keyboard.
+- Its own settings: text and cover size, background artwork, clock, button labels, music and menu sounds, opening animation, Home rows, and starting in big picture.
+- The opening animation now plays when Windows animation effects are turned off, and the menu music is louder.
+
+### Stats
+
+- Redesigned, with library progress, most played, where your games are, top genres and your ratings.
+
+### Fixes
+
+- The cover hover shine works when Windows animation effects are off. One setting in big picture turns it and big picture animation off.
+
+[Compare v0.11.0 and v0.12.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.11.0...v0.12.0).
+
 ## v0.11.0 · December 4, 2026
 
 ### Big picture mode

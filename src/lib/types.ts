@@ -248,6 +248,24 @@ export interface InterfaceExtras {
   /** Game ids lined up to play next. */
   queue?: string[];
   bigPictureMusic?: boolean;
+  /** Menu sound level, 1 (low) to 3 (high). */
+  bigPictureVolume?: number;
+  /** The app's own motion switch; on unless turned off. */
+  animations?: boolean;
+  bigPicture?: BigPicturePrefs;
+}
+export interface BigPicturePrefs {
+  scale?: number;
+  cards?: "small" | "medium" | "large";
+  backdrop?: "off" | "normal" | "vivid";
+  clock?: "auto" | "24" | "off";
+  buttons?: "xbox" | "playstation" | "keyboard";
+  hints?: boolean;
+  sounds?: boolean;
+  opening?: boolean;
+  hiddenRows?: string[];
+  start?: "home" | "library";
+  onLaunch?: boolean;
 }
 export interface Settings {
   extras?: InterfaceExtras;
