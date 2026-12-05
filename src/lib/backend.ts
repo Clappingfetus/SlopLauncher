@@ -162,6 +162,26 @@ export async function openResource(url: string): Promise<void> {
   if (desktop) await invoke("open_resource", { url });
   else window.open(url, "_blank", "noopener,noreferrer");
 }
+export interface WebPageBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+// One queue, so a quick close can never overtake the open it belongs to.
+let webPageQueue: Promise<unknown> = Promise.resolve();
+function webPage(command: string, args: Record<string, unknown>): Promise<void> {
+  const next = webPageQueue.then(() => invoke<void>(command, args));
+  webPageQueue = next.catch(() => {});
+  return next;
+}
+export const openWebPage = (url: string, bounds: WebPageBounds) =>
+  webPage("open_web_page", { url, bounds });
+export const placeWebPage = (bounds: WebPageBounds, visible: boolean) =>
+  webPage("place_web_page", { bounds, visible });
+export const webPageAction = (
+  action: "back" | "forward" | "reload" | "external" | "close",
+) => webPage("web_page_action", { action });
 export async function checkInstallations(
   copies: { gameId: string; copyId: string }[],
 ): Promise<{ gameId: string; copy: Copy }[]> {

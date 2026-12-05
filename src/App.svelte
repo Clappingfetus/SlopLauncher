@@ -65,6 +65,7 @@
   import { groupGames, groupOptions, validateGroups } from "./lib/grouping";
   import type { GroupMode, SmartGroup, Copy } from "./lib/types";
   import GameLinks from "./components/GameLinks.svelte";
+  import WebPageBar from "./components/WebPageBar.svelte";
   import {
     createVersionResolver,
     gameContextIdentity,
@@ -1998,6 +1999,20 @@
     selectedId = null;
     window.history.replaceState({}, "");
   }
+  // A resource page belongs to the details view it was opened from. It closes
+  // when that game goes away or is renamed, not when background metadata lands.
+  let webPage = $state.raw<{
+    url: string;
+    gameId: string;
+    title: string;
+  } | null>(null);
+  $effect(() => {
+    if (
+      webPage &&
+      (selected?.id !== webPage.gameId || selected.title !== webPage.title)
+    )
+      webPage = null;
+  });
   function popstate() {
     const returnToSearch = selectedId !== null && detailsFromSearch;
     const id = window.history.state?.slopGame;
@@ -2320,6 +2335,11 @@
       }
     }
     if (document.querySelector("dialog[open]")) return;
+    if (webPage && e.key === "Escape") {
+      e.preventDefault();
+      webPage = null;
+      return;
+    }
     if (
       e.key === "Enter" &&
       e.target === searchInput &&
@@ -3340,7 +3360,7 @@
   </aside>
 
   <div class="workspace">
-    <header class="topbar">
+    <header class="topbar" class:browsing={!!webPage}>
       <div class="breadcrumbs">
         {#if selected}
           <button
@@ -3367,6 +3387,13 @@
                     : title}</span
         >
       </div>
+      {#if webPage}
+        {#key webPage}<WebPageBar
+            url={webPage.url}
+            onclose={() => (webPage = null)}
+            onerror={(message) => notify(message, true)}
+          />{/key}
+      {/if}
       <div class="topbar-actions">
         {#if page !== "library" || selected}<button
             class="icon-button"
@@ -3819,6 +3846,14 @@
                     game={selected}
                     revision={providers.revision}
                     onerror={(message) => notify(message, true)}
+                    onopen={api.desktop
+                      ? (url) =>
+                          (webPage = {
+                            url,
+                            gameId: selected!.id,
+                            title: selected!.title,
+                          })
+                      : undefined}
                   /><button
                     class="secondary-button favorite-detail"
                     class:active={selected.favorite}

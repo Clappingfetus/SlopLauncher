@@ -17,10 +17,12 @@
     game,
     revision = 0,
     onerror = () => {},
+    onopen,
   }: {
     game: Game;
     revision?: number;
     onerror?: (message: string) => void;
+    onopen?: (url: string) => void;
   } = $props();
   let expiryTick = $state(0);
   let links = $derived.by(() => {
@@ -75,6 +77,11 @@
   });
   async function open(event: MouseEvent, name: string, url: string) {
     event.preventDefault();
+    // Ctrl or Shift click still goes to the default browser.
+    if (onopen && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      onopen(url);
+      return;
+    }
     const identity = linkIdentity;
     const request = Symbol();
     pendingOpens.set(name, request);

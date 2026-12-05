@@ -84,7 +84,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.9.70 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.70). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.9.71 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.9.71). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -140,7 +140,7 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 - Home, search and imports repeat less work, and screenshots retry when you reconnect.
 - The startup screen follows real loading instead of a fixed timer.
 
-Read the [v0.9.70 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.9.71 changelog](CHANGELOG.md) for the complete release notes.
 
 ## Contributors
 

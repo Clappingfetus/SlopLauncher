@@ -1,1 +1,1 @@
-{"identifier":"default","description":"Main application window only","windows":["main"],"permissions":["core:default"]}
+{"identifier":"default","description":"Main application webview only","webviews":["main"],"permissions":["core:default"]}

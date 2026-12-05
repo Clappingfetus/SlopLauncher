@@ -24,6 +24,7 @@ mod tags;
 mod uninstall;
 mod updater;
 mod vdf;
+mod webpage;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -1161,6 +1162,19 @@ async fn fetch_steam_metadata(app_id: u32, state: &AppState) -> Result<StoreMeta
     Ok(m)
 }
 
+/// Only the app's own webview may call commands, never an external page.
+fn guard_webview(
+    handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("Commands are unavailable to this page");
+            return true;
+        }
+        handler(invoke)
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1196,7 +1210,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_webview(tauri::generate_handler![
             load_library,
             banishment::list_banished,
             banishment::banish_games,
@@ -1244,8 +1258,11 @@ fn main() {
             accounts::sync_steam_history,
             updater::check_update,
             updater::install_update,
-            updater::open_releases_page
-        ])
+            updater::open_releases_page,
+            webpage::open_web_page,
+            webpage::place_web_page,
+            webpage::web_page_action
+        ]))
         .run(tauri::generate_context!())
         .expect("Could not start SlopLauncher");
 }

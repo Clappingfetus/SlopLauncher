@@ -415,3 +415,21 @@
 :root .game-facts .status-fact select {
   width: 100%;
 }
+
+/* In-app web page: its controls take the middle of the top bar. */
+.topbar.browsing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.topbar.browsing .breadcrumbs {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.topbar.browsing .breadcrumbs > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar.browsing .topbar-actions {
+  visibility: hidden;
+}

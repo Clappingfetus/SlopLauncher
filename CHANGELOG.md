@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.9.71 · December 4, 2026
+
+- Resource links on a game's details page (Wiki, HLTB, Discussions, Guides, Store, Mods and Achievements) now open inside SlopLauncher. **Back to Game Details** and back, forward, refresh and open-in-browser buttons appear in the top bar while a page is showing. Escape or any sidebar item also closes the page.
+- Hold Ctrl or Shift while clicking a link to use your default browser. Downloads are blocked inside the app, so open the page in your browser to download.
+- External pages run in a separate view with no access to SlopLauncher's commands.
+
+[Compare v0.9.70 and v0.9.71](https://github.com/Clappingfetus/SlopLauncher/compare/v0.9.70...v0.9.71).
+
 ## v0.9.70 · December 4, 2026
 
 - SlopLauncher checks GitHub for newer releases and shows **Update to vX.Y.Z** in the sidebar. Installing verifies the download, keeps one backup of your library, replaces the app and restarts it. Click the version number to check at any time. Version 0.9.69 and earlier need one manual download to get this.
