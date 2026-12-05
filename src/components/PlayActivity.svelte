@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Game } from "../lib/types";
   import { activity } from "../lib/play-activity";
+  import { playTimeLabel } from "../lib/play-time";
   import { RefreshCw } from "@lucide/svelte";
   let {
     game,
@@ -44,8 +45,16 @@
           <dt>Launches from this app</dt>
           <dd>{summary?.launcherLaunchCount ?? 0}</dd>
         </div>
+        <div>
+          <dt>Time tracked on this PC</dt>
+          <dd>
+            {game.trackedPlay?.sessionCount
+              ? playTimeLabel(game.trackedPlay.totalSeconds / 60)
+              : "Nothing timed yet"}
+          </dd>
+        </div>
       </dl>
-      <p>Records successful launch requests from this PC.</p>
+      <p>Time counts while the game’s own program runs. Some store launchers can’t be timed.</p>
     </div>
     {#if hasSteam}<div class="activity-card">
         <h3>

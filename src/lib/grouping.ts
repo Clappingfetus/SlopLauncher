@@ -26,6 +26,7 @@ export const groupOptions: [GroupMode, string][] = [
   ["added", "Date added"],
   ["hltb", "HLTB · Main + Extras"],
   ["rating", "Consensus rating"],
+  ["status", "Your progress"],
   ["smart", "Smart Collections"],
 ];
 export const fields: [RuleField, string][] = [
@@ -453,6 +454,13 @@ function visitGroups(
         game,
         index < 0 ? rules.length : index,
       );
+      continue;
+    }
+    if (mode === "status") {
+      const order = ["playing", "on-hold", "unplayed", "completed"];
+      const names = ["Playing", "On hold", "Not started", "Completed"];
+      const index = Math.max(0, order.indexOf(game.status));
+      add(`status:${order[index]}`, names[index], game, index);
       continue;
     }
     if (mode === "tags") {

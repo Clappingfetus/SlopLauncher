@@ -11,6 +11,7 @@
     Info,
     FolderOpen,
     Gamepad2,
+    Play,
     Image,
     Trash2,
     Heart,
@@ -22,6 +23,9 @@
     copyId,
     browseUnavailable,
     ondetails,
+    onplay,
+    playLabel = "Play",
+    playUnavailable = "",
     onbrowse,
     onemulation,
     onartwork,
@@ -43,6 +47,9 @@
     copyId?: string;
     browseUnavailable: string;
     ondetails: () => void;
+    onplay?: () => void;
+    playLabel?: string;
+    playUnavailable?: string;
     onbrowse: () => void;
     onemulation?: () => void;
     onartwork?: () => void;
@@ -270,6 +277,15 @@
     {#if batchCount > 1}<p class="collection-menu-empty">
         {batchCount} games selected
       </p>{/if}
+    {#if batchCount <= 1 && onplay}<button
+        role="menuitem"
+        disabled={!!playUnavailable}
+        title={playUnavailable || undefined}
+        onclick={() => {
+          dismiss();
+          onplay?.();
+        }}><Play size={16} />{playLabel}</button
+      >{/if}
     {#if batchCount <= 1}<button
         role="menuitem"
         onclick={() => {

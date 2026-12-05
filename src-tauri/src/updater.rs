@@ -285,6 +285,8 @@ async fn install(app: &tauri::AppHandle, version: &str) -> Result<(), String> {
         backup_library(&db, &backups).map_err(|e| format!("Could not back up your library: {e}"))?;
     }
     swap(&executable, &target)?;
+    // The new build must not hand itself over to this exiting copy.
+    tauri_plugin_single_instance::destroy(app);
     if let Err(e) = std::process::Command::new(&executable).spawn() {
         return Err(format!(
             "The update is installed. Close and reopen SlopLauncher to use it ({e})."

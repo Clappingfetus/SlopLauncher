@@ -1,7 +1,7 @@
 {
   "name": "sloplauncher",
   "private": true,
-  "version": "0.9.71",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.60.0",
-    "@tauri-apps/api": "^2.10.1",
+    "@tauri-apps/api": "~2.13.0",
     "svelte": "^5.57.2"
   },
   "devDependencies": {

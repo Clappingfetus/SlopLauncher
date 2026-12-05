@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.10.0 · December 4, 2026
+
+### Play
+
+- Play shows **Launching…** and then **Running**, and time played is tracked on this PC for games that run from their own folder. Store launchers that start a game elsewhere can't be timed.
+- **Ctrl+K** opens a quick launcher from any page. Enter plays and Shift+Enter opens details.
+- Play and Install are in the right-click menu. **Pick for me** opens a random unfinished installed game, favoring ones you haven't started.
+- Controllers can browse and launch.
+
+### Browse
+
+- Back and forward work on every page, with Alt+arrows or mouse side buttons.
+- Filter and group by progress. Home has a **Continue Playing** shelf.
+- Arrow keys move around covers, Ctrl+scroll resizes them, and resting on a cover shows a summary card.
+- Sort by installed size, with a total for the view.
+- Press **?** for every shortcut. **/** searches the library.
+- Hiding, unfavoriting and adding to collections offer **Undo**.
+
+### Desktop
+
+- The window reopens where you left it, and opening the app again brings the running one forward.
+- Optional: minimize when a game starts, keep in the system tray, and start with Windows.
+- A short **What's new** note appears after updating.
+
+[Compare v0.9.71 and v0.10.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.9.71...v0.10.0).
+
 ## v0.9.71 · December 4, 2026
 
 - Resource links on a game's details page (Wiki, HLTB, Discussions, Guides, Store, Mods and Achievements) now open inside SlopLauncher. **Back to Game Details** and back, forward, refresh and open-in-browser buttons appear in the top bar while a page is showing. Escape or any sidebar item also closes the page.

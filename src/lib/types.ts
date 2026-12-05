@@ -70,6 +70,8 @@ export interface Game {
   lastPlayed?: number;
   steamActivity?: import("./play-activity").SteamActivity[];
   launcherActivity?: import("./play-activity").LauncherActivity;
+  /** Sessions timed on this PC; written only by the desktop app. */
+  trackedPlay?: import("./play-time").TrackedPlay;
   /** Duplicate-aware presentation only; native persistence retains raw histories. */
   activitySummary?: import("./play-activity").ActivitySummary;
   preferredCopy?: string;
@@ -229,7 +231,14 @@ export interface VersionPreference {
   copyId: string;
   selectedAt: number;
 }
+export interface InterfaceExtras {
+  minimizeOnLaunch?: boolean;
+  tray?: boolean;
+  controller?: boolean;
+  seenVersion?: string;
+}
 export interface Settings {
+  extras?: InterfaceExtras;
   sidebarWidth?: number;
   homeRowOrder?: string[];
   hideDuplicateGames?: boolean;
@@ -259,6 +268,7 @@ export type GroupMode =
   | "added"
   | "hltb"
   | "rating"
+  | "status"
   | "smart";
 export type RuleField =
   "tags" | "size" | "release" | "played" | "added" | "hltb" | "rating";

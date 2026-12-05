@@ -126,7 +126,13 @@ function rankHomeGames(games: Game[], now: number, readHours: typeof mainExtraHo
   const released = releases.sort(descendingRank).map(({ game }) => game);
   const short = shortTimes.sort(ascendingRank).map(({ game }) => game);
   const long = longTimes.sort(descendingRank).map(({ game }) => game);
+  const playing = games
+    .filter((g) => g.status === "playing")
+    .sort((a, b) => (recentSortAt(b) ?? 0) - (recentSortAt(a) ?? 0) || byTitle(a, b));
   const shelves: HomeShelf[] = [
+    ...(playing.length
+      ? [{ id: "playing", title: "Continue Playing", description: "Games you marked as Playing", games: playing }]
+      : []),
     {
       id: "activity",
       title: "Recent Activity",

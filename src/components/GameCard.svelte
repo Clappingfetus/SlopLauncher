@@ -6,6 +6,7 @@
   import { launchAction } from "../lib/launch-action";
   import { startGameDrag, endGameDrag, draggedGameId } from "../lib/game-drag";
   import Cover from "./Cover.svelte";
+  import { playStates } from "../lib/play-state";
   let {
     game,
     thumbnail,
@@ -38,6 +39,7 @@
   let copy = $derived(preferredCopy(game));
   let installed = $derived(!!copy?.installed);
   let action = $derived(launchAction(game));
+  let playState = $derived($playStates.get(game.id));
 </script>
 
 <article
@@ -49,6 +51,7 @@
   <div class="cover-wrap">
     <button
       class="cover-button"
+      data-game-id={game.id}
       {draggable}
       ondragstart={(event) => {
         if (draggable) startGameDrag(event, game);
@@ -99,6 +102,9 @@
         fill={game.favorite ? "currentColor" : "none"}
       /></button
     >
+    {#if playState}<span class="card-play-state" class:running={playState === "running"} role="status"
+        >{playState === "running" ? "Running" : "Launching…"}</span
+      >{/if}
     <button
       class="card-play"
       disabled={!!action.unavailable}

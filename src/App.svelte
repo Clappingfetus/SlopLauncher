@@ -55,6 +55,19 @@
   import Cover from "./components/Cover.svelte";
   import HomeScreen from "./components/HomeScreen.svelte";
   import LaunchSplash from "./components/LaunchSplash.svelte";
+  import QuickLauncher from "./components/QuickLauncher.svelte";
+  import Shortcuts from "./components/Shortcuts.svelte";
+  import WhatsNew from "./components/WhatsNew.svelte";
+  import HoverCard from "./components/HoverCard.svelte";
+  import DesktopSettings from "./components/DesktopSettings.svelte";
+  import { GIB, installedBytes } from "./lib/game-facts";
+  import { createViewHistory, type View } from "./lib/view-history";
+  import { playStates, setPlayState } from "./lib/play-state";
+  import { pickRandom } from "./lib/quick";
+  import { moveFocus } from "./lib/focus-nav";
+  import { watchGamepads, type PadAction } from "./lib/gamepad";
+  import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import {
     createHomeShelfBuilder,
     homeCollectionMembers,
@@ -249,6 +262,7 @@
     tagFilter = $state(""),
     sourceFilter = $state(""),
     activitySource = $state<ActivitySource>("all"),
+    statusFilter = $state(""),
     homeShelfFilter = $state<string | null>(null),
     sort = $state("title"),
     scopedSort = $state("home-activity"),
@@ -295,6 +309,8 @@
   let viewedScreenshot = $state("");
   let screenshotOpener: { index: number; image: string } | undefined;
   let toastTimer: ReturnType<typeof setTimeout>;
+  let toastUndo = $state.raw<(() => void) | undefined>();
+  let overlay = $state<"quick" | "shortcuts" | "whats-new" | null>(null);
   type ProviderMatchKey = Exclude<keyof NonNullable<Game["providerIds"]>, "pcgwTitle">;
   let providerMatchErrors = $state<Partial<Record<ProviderMatchKey, string>>>({});
   let metadataQuery = $state(""),
@@ -736,6 +752,7 @@
       const members = new Set(shelf?.games.map((g) => g.id));
       scope = presentedGames.filter((g) => members.has(g.id));
     }
+    if (statusFilter) scope = scope.filter((g) => g.status === statusFilter);
     return matchGames(
       scope,
       filter,
@@ -1331,9 +1348,10 @@
       notify(`Could not open link: ${e}`, true);
     }
   }
-  function notify(message: string, error = false) {
+  function notify(message: string, error = false, undo?: () => void) {
     toast = message;
     toastError = error;
+    toastUndo = undo;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = ""), 6500);
   }
@@ -1548,27 +1566,31 @@
     closeModal();
     notify(`${title} removed from the library. Game files were kept.`);
   }
-  function favorite(g: Game) {
-    const result = changeDuplicateFlag(
-      games,
-      versionsIndex,
-      g.id,
-      "favorite",
-      !g.favorite,
-    );
+  function setFlag(
+    id: string,
+    field: "favorite" | "hidden",
+    value: boolean,
+  ) {
+    const result = changeDuplicateFlag(games, versionsIndex, id, field, value);
     games = result.games;
     persistFlags(result.updates);
   }
+  function favorite(g: Game) {
+    const value = !g.favorite;
+    setFlag(g.id, "favorite", value);
+    if (!value)
+      notify(`${g.title} removed from favorites.`, false, () =>
+        setFlag(g.id, "favorite", true),
+      );
+  }
   function hideGame(g: Game) {
-    const result = changeDuplicateFlag(
-      games,
-      versionsIndex,
-      g.id,
-      "hidden",
-      !g.hidden,
+    const value = !g.hidden;
+    setFlag(g.id, "hidden", value);
+    notify(
+      value ? `${g.title} hidden.` : `${g.title} is visible again.`,
+      false,
+      () => setFlag(g.id, "hidden", !value),
     );
-    games = result.games;
-    persistFlags(result.updates);
   }
   function persistFlags(updates: api.GameFlagsUpdate[]) {
     if (demoMode || !ready) return;
@@ -1762,6 +1784,16 @@
     if (!result.updates.length) return;
     games = result.games;
     persistFlags(result.updates);
+    const changed = result.updates.map((u) => u.id);
+    notify(
+      `Updated ${changed.length} ${changed.length === 1 ? "game" : "games"}.`,
+      false,
+      () => {
+        const back = changeDuplicateFlags(games, versionsIndex, changed, field, !value);
+        games = back.games;
+        persistFlags(back.updates);
+      },
+    );
   }
   function bulkAdd(ids: string[], collectionId: string) {
     try {
@@ -1778,9 +1810,13 @@
         }
         return;
       }
+      const before = collections.find((c) => c.id === collectionId)?.gameIds ?? [];
+      const addedIds = ids.filter((id) => !before.includes(id));
       settings.collections = result.collections;
       persistSettings();
-      notify(`Added ${added} ${added === 1 ? "game" : "games"} to collection.`);
+      notify(`Added ${added} ${added === 1 ? "game" : "games"} to collection.`, false, () =>
+        removeFromCollection(collectionId, addedIds),
+      );
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
     }
@@ -1875,14 +1911,27 @@
         notify("Already in this collection.");
         return;
       }
+      const before = collections.find((c) => c.id === collectionId)?.gameIds ?? [];
+      const addedIds =
+        next.find((c) => c.id === collectionId)?.gameIds.filter((id) => !before.includes(id)) ?? [];
       settings.collections = next;
       persistSettings();
       notify(
         `Added to ${collections.find((c) => c.id === collectionId)?.name ?? "collection"}.`,
+        false,
+        () => removeFromCollection(collectionId, addedIds),
       );
     } catch (error) {
       notify(String(error instanceof Error ? error.message : error), true);
     }
+  }
+  function removeFromCollection(collectionId: string, ids: string[]) {
+    settings.collections = collections.map((c) =>
+      c.id === collectionId
+        ? { ...c, gameIds: c.gameIds.filter((id) => !ids.includes(id)) }
+        : c,
+    );
+    persistSettings();
   }
   function dropMessage(collection: GameCollection) {
     return collection.rule
@@ -1944,6 +1993,7 @@
     tagFilter = "";
     sourceFilter = "";
     activitySource = "all";
+    statusFilter = "";
     window.history.replaceState({}, "");
   }
   function searchFullLibrary() {
@@ -1957,6 +2007,7 @@
     tagFilter = "";
     sourceFilter = "";
     activitySource = "all";
+    statusFilter = "";
     installedOnly = false;
     searchInput?.focus();
   }
@@ -2335,6 +2386,39 @@
       }
     }
     if (document.querySelector("dialog[open]")) return;
+    const typing =
+      e.target instanceof Element &&
+      !!e.target.closest("input, textarea, select, [contenteditable='true']");
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (ready) overlay = "quick";
+      return;
+    }
+    if (!typing && e.key === "?") {
+      e.preventDefault();
+      overlay = "shortcuts";
+      return;
+    }
+    if (!typing && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      travel(e.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
+    if (
+      !typing &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !selectedId &&
+      (page === "home" || page === "library") &&
+      e.key.startsWith("Arrow") &&
+      e.target instanceof Element &&
+      (e.target === document.body || e.target.matches(coverSelector))
+    ) {
+      const direction = e.key.slice(5).toLowerCase() as "up" | "down" | "left" | "right";
+      if (moveFocus(direction, coverSelector)) e.preventDefault();
+      return;
+    }
     if (webPage && e.key === "Escape") {
       e.preventDefault();
       webPage = null;
@@ -2380,11 +2464,6 @@
       finishSelecting();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      focusLibrarySearch();
-      return;
-    }
     if (
       !editing &&
       !e.ctrlKey &&
@@ -2394,17 +2473,6 @@
     ) {
       e.preventDefault();
       focusLibrarySearch();
-      return;
-    }
-    if (
-      !editing &&
-      e.altKey &&
-      e.key === "ArrowLeft" &&
-      selectedId &&
-      !modal
-    ) {
-      e.preventDefault();
-      closeDetails();
       return;
     }
     if (
@@ -2783,6 +2851,8 @@
         return game;
     };
     busy = `launch:${g.id}`;
+    let sent = false;
+    if (copy.installed) setPlayState(g.id, "launching");
     try {
       await persistence;
       if (!currentGame()) return;
@@ -2793,6 +2863,9 @@
       if (copy.source === "emulated" && failedWrites.has("settings"))
         throw new Error("Retry saving your emulator settings before launching this game.");
       const result = await api.launchGame(g.id, copy.id);
+      sent = true;
+      if (copy.installed && settings.extras?.minimizeOnLaunch)
+        void invoke("minimize_window").catch(() => {});
       const current = currentGame();
       if (!current) return;
       installWatch.start(current, copy);
@@ -2807,8 +2880,172 @@
       if (currentGame()) notify(String(e), true);
     } finally {
       busy = "";
+      // Leave "Launching…" up while the game's own window appears.
+      if (!sent) setPlayState(g.id);
+      else
+        setTimeout(() => {
+          if ($playStates.get(g.id) === "launching") setPlayState(g.id);
+        }, 12_000);
     }
   }
+  let lastRandom = "";
+  function pickForMe() {
+    const game = pickRandom(filtered, (g) => !!preferredCopy(g)?.installed, lastRandom);
+    if (!game) {
+      notify("No unfinished installed games in this view.");
+      return;
+    }
+    lastRandom = game.id;
+    openGame(game);
+  }
+
+  // Back and forward across every page, not only game details.
+  const viewHistory = createViewHistory();
+  $effect(() => {
+    const view: View = { page, filter, shelf: homeShelfFilter, gameId: selectedId };
+    if (ready) untrack(() => viewHistory.record(view));
+  });
+  function travel(delta: 1 | -1) {
+    if (modal || overlay || libraryMutation || launching) return;
+    if (webPage) {
+      webPage = null;
+      return;
+    }
+    const view = viewHistory.step(
+      delta,
+      (v) =>
+        (!v.gameId || gameIndex.has(v.gameId)) &&
+        (!isCollectionFilter(v.filter as Filter) ||
+          collections.some((c) => `collection:${c.id}` === v.filter)),
+    );
+    if (!view) return;
+    if (view.page === "library" && view.filter !== filter) navigate(view.filter as Filter);
+    window.history.replaceState({}, "");
+    clearSelection();
+    selectionMode = false;
+    page = view.page;
+    filter = view.filter as Filter;
+    homeShelfFilter = view.shelf;
+    if (view.shelf) scopedSort = homeShelfSorts[view.shelf] ?? "recent";
+    detailsOrigin = view.page === "home" ? "home" : "library";
+    detailsFromSearch = false;
+    detailsCopyScopeId = null;
+    selectedId = view.gameId;
+  }
+  function sideButton(event: MouseEvent) {
+    if (event.button !== 3 && event.button !== 4) return;
+    event.preventDefault();
+    if (event.type === "mouseup") travel(event.button === 3 ? -1 : 1);
+  }
+  function wheelResize(event: WheelEvent) {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    if (modal || overlay || (page !== "library" && page !== "home") || selectedId) return;
+    const size = Math.min(250, Math.max(140, settings.coverSize + (event.deltaY < 0 ? 10 : -10)));
+    if (size === settings.coverSize) return;
+    settings.coverSize = size;
+    persistSettings();
+  }
+  $effect(() => {
+    window.addEventListener("wheel", wheelResize, { passive: false });
+    return () => window.removeEventListener("wheel", wheelResize);
+  });
+
+  const coverSelector = ".cover-button";
+  function padAction(action: PadAction) {
+    if (launching || libraryMutation) return;
+    const focused = document.activeElement as HTMLElement | null;
+    const open = document.querySelector<HTMLDialogElement>("dialog[open]");
+    if (action === "back") {
+      if (overlay) overlay = null;
+      else if (modal) closeModal();
+      else if (selectedId) closeDetails();
+      else travel(-1);
+    } else if (action === "search") overlay = overlay === "quick" ? null : "quick";
+    else if (action === "menu") overlay = overlay === "shortcuts" ? null : "shortcuts";
+    else if (open) {
+      // Reuse the dialog's own keyboard handling.
+      const key = { up: "ArrowUp", down: "ArrowDown", accept: "Enter" }[action as "up"];
+      if (key) focused?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    } else if (action === "accept") focused?.click();
+    else if (action === "play") {
+      const id = selectedId ?? focused?.getAttribute("data-game-id");
+      const game = id ? (selected?.id === id ? selected : gameIndex.get(id)) : undefined;
+      if (game) void launch(game);
+    } else if (action === "previous" || action === "next") {
+      const tabs = [
+        showHome,
+        () => navigate("all"),
+        () => navigate("recent"),
+        () => navigate("favorites"),
+      ];
+      const at = page === "home" ? 0 : filter === "recent" ? 2 : filter === "favorites" ? 3 : 1;
+      tabs[(at + (action === "next" ? 1 : tabs.length - 1)) % tabs.length]();
+    } else
+      moveFocus(
+        action,
+        selectedId ? ".details-page button, .details-page a" : `${coverSelector}, .shelf-title`,
+      );
+  }
+  $effect(() => {
+    if (settings.extras?.controller === false) return;
+    return untrack(() => watchGamepads(padAction));
+  });
+
+  function setExtras(patch: NonNullable<typeof settings.extras>) {
+    settings.extras = { ...settings.extras, ...patch };
+    persistSettings();
+  }
+  let trayRecent = $derived(
+    settings.extras?.tray
+      ? JSON.stringify(
+          (homeShelves.find((s) => s.id === "played")?.games ?? [])
+            .filter((g) => preferredCopy(g)?.installed)
+            .slice(0, 8)
+            .map((g) => ({ id: g.id, title: g.title })),
+        )
+      : "",
+  );
+  $effect(() => {
+    if (!api.desktop || !ready) return;
+    const recent = trayRecent;
+    void invoke("set_tray", { enabled: !!recent, recent: recent ? JSON.parse(recent) : [] }).catch(
+      (e) => untrack(() => notify(`The tray icon could not be updated: ${e}`, true)),
+    );
+  });
+  $effect(() => {
+    if (!api.desktop) return;
+    const stops = [
+      listen<{ gameId: string; running: boolean; trackedPlay?: Game["trackedPlay"] }>(
+        "play-session",
+        ({ payload }) => {
+          setPlayState(payload.gameId, payload.running ? "running" : undefined);
+          if (payload.trackedPlay)
+            games = games.map((g) =>
+              g.id === payload.gameId ? { ...g, trackedPlay: payload.trackedPlay } : g,
+            );
+        },
+      ),
+      listen<string>("tray-play", ({ payload }) => {
+        const game = gameIndex.get(payload);
+        if (!game) return;
+        // Show the window so a failed launch is visible.
+        void invoke("show_window").then(() => launch(game));
+      }),
+    ];
+    return () => stops.forEach((stop) => void stop.then((off) => off()).catch(() => {}));
+  });
+  let announcedVersion = false;
+  $effect(() => {
+    if (!ready || launching || demoMode || !api.desktop || !appVersion || announcedVersion) return;
+    announcedVersion = true;
+    untrack(() => {
+      if (settings.extras?.seenVersion === appVersion) return;
+      // A brand new library has nothing to compare against.
+      if (games.length) overlay = "whats-new";
+      setExtras({ seenVersion: appVersion });
+    });
+  });
   let executablePickerRequest = 0;
   function invalidateExecutablePicker() {
     executablePickerRequest++;
@@ -3174,6 +3411,8 @@
 </script>
 
 <svelte:window
+  onmousedown={sideButton}
+  onmouseup={sideButton}
   ondragend={endGameDrag}
   onkeydown={keyboard}
   onpopstate={popstate}
@@ -3398,7 +3637,7 @@
         {#if page !== "library" || selected}<button
             class="icon-button"
             aria-label="Search your games"
-            title="Search your games (Ctrl+K or /)"
+            title="Search your games (/)"
             onclick={focusLibrarySearch}><Search size={17} /></button
           >{/if}
         <button
@@ -3616,6 +3855,11 @@
                 />
               </div>
 
+              <DesktopSettings
+                extras={settings.extras ?? {}}
+                onchange={setExtras}
+                onerror={(message) => notify(message, true)}
+              />
               <div class="setting-row">
                 <div>
                   <strong>Start with installed games</strong>
@@ -3817,7 +4061,11 @@
                       fill="currentColor"
                     />{:else if action.storeUrl}<ExternalLink
                       size={17}
-                    />{:else}<Download size={17} />{/if}{action.label}</button
+                    />{:else}<Download size={17} />{/if}{$playStates.get(selected.id) === "running"
+                    ? "Running"
+                    : $playStates.get(selected.id) === "launching"
+                      ? "Launching…"
+                      : action.label}</button
                 >{#if selectedVersionOptions.length > 1}
                   <label class="version-control">
                     <span>Version</span>
@@ -4178,7 +4426,7 @@
                 aria-label="Clear search"
                 title="Clear search (Esc)"
                 onclick={clearLibrarySearch}><X size={14} /></button
-              >{:else}<kbd>Ctrl K</kbd>{/if}
+              >{:else}<kbd>/</kbd>{/if}
           </div>
         </div>
         <div class="library-toolbar">
@@ -4219,6 +4467,12 @@
             {/if}
           </div>
           <div class="library-layout-controls">
+            <button
+              class="text-button"
+              title="Open a random installed game from this view"
+              disabled={!filtered.length}
+              onclick={pickForMe}>Pick for me</button
+            >
             {#if !demoMode}<button
                 class="text-button"
                 bind:this={selectionToggle}
@@ -4281,6 +4535,13 @@
                   >{/each}</select
               ></label
             >
+            <label
+              >Progress<select aria-label="Filter by progress" bind:value={statusFilter}
+                ><option value="">Any progress</option><option value="playing">Playing</option
+                ><option value="on-hold">On hold</option><option value="unplayed">Not started</option
+                ><option value="completed">Completed</option></select
+              ></label
+            >
             <div class="tag-filter-control">
               <span>Tag</span>
               <button
@@ -4306,16 +4567,17 @@
                     (settings.comfortableLibrary ? 1 : 0.75),
                 )}px</span
               ></label
-            >{#if tagFilter || sourceFilter || activitySource !== "all"}<button
+            >{#if tagFilter || sourceFilter || statusFilter || activitySource !== "all"}<button
                 class="text-button"
                 onclick={() => {
                   tagFilter = "";
                   sourceFilter = "";
+                  statusFilter = "";
                   activitySource = "all";
                 }}>Clear filters<X size={13} /></button
               >{/if}
           </div>
-        {:else if sourceFilter || tagFilter}
+        {:else if sourceFilter || tagFilter || statusFilter}
           {#snippet activeFilter(label: string, value: string, clear: () => void)}
             <button
               aria-label={`Remove ${label.toLowerCase()} filter: ${value}`}
@@ -4331,6 +4593,9 @@
           <div class="active-filters" role="group" aria-label="Active filters">
             {#if sourceFilter}
               {@render activeFilter("Source", sourceNames[sourceFilter as Source] ?? sourceFilter, () => (sourceFilter = ""))}
+            {/if}
+            {#if statusFilter}
+              {@render activeFilter("Progress", statusFilter === "unplayed" ? "Not started" : statusFilter === "on-hold" ? "On hold" : statusFilter === "playing" ? "Playing" : "Completed", () => (statusFilter = ""))}
             {/if}
             {#if tagFilter}
               {@render activeFilter("Tag", activeTagLabel, () => (tagFilter = ""))}
@@ -4425,7 +4690,7 @@
             <LoaderCircle size={28} class="spin" />
             <h2>Opening your library</h2>
           </div>{:else if !filtered.length}
-            {@const hasViewFilters = !!(tagFilter || sourceFilter || installedOnly || activitySource !== "all")}
+            {@const hasViewFilters = !!(tagFilter || sourceFilter || statusFilter || installedOnly || activitySource !== "all")}
             {@const canSearchFull = !!(
               games.length && queryWords.length &&
               (filter !== "all" || homeShelfFilter)
@@ -4567,6 +4832,9 @@
               }}
             />{/key}{/if}
         <footer class="library-footer">
+          {#if librarySort === "size-desc"}<span
+              >{(filtered.reduce((sum, g) => sum + (installedBytes(g) ?? 0), 0) / GIB).toFixed(1)} GiB installed in this view</span
+            >{/if}
           <span class="library-save-state">
             <span
               >{demoMode
@@ -4630,6 +4898,9 @@
     browseUnavailable={browseUnavailable(contextGame)}
     uninstallUnavailable={uninstallUnavailable(contextGame)}
     ondetails={() => editGameDetails(contextGame!)}
+    onplay={contextMenu.slot ? undefined : () => void launch(contextGame!)}
+    playLabel={launchAction(contextGame).label}
+    playUnavailable={launchAction(contextGame).unavailable}
     onbrowse={() => void browseGameFiles(contextGame!)}
     onartwork={() => editArtwork(contextGame!, contextMenu?.slot ?? "cover")}
     onresetartwork={() =>
@@ -5119,6 +5390,21 @@
       </div>{/if}
   {/if}
 </dialog>
+{#if overlay === "quick"}<QuickLauncher
+    games={collapsedBrowsable}
+    onplay={launch}
+    onopen={(game) => {
+      if (page !== "home" && page !== "library") page = "library";
+      openGame(game);
+    }}
+    onclose={() => (overlay = null)}
+  />{:else if overlay === "shortcuts"}<Shortcuts
+    onclose={() => (overlay = null)}
+  />{:else if overlay === "whats-new"}<WhatsNew
+    version={appVersion}
+    onclose={() => (overlay = null)}
+  />{/if}
+<HoverCard lookup={(id) => gameIndex.get(id)} />
 {#if toast}<div
     class:error={toastError}
     class:above-library-footer={page === "library" && !selectedId && !demoMode && saveStatus === "error"}
@@ -5127,7 +5413,15 @@
   >
     {#if toastError}<Info size={18} />{:else}<CheckCircle2
         size={18}
-      />{/if}<span>{toast}</span><button
+      />{/if}<span>{toast}</span>{#if toastUndo}<button
+        class="toast-undo"
+        onclick={() => {
+          const undo = toastUndo;
+          toast = "";
+          toastUndo = undefined;
+          undo?.();
+        }}>Undo</button
+      >{/if}<button
       aria-label="Dismiss notification"
       onclick={() => (toast = "")}><X size={16} /></button
     >

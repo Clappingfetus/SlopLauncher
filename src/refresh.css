@@ -433,3 +433,37 @@
 .topbar.browsing .topbar-actions {
   visibility: hidden;
 }
+
+/* Launch feedback on covers and the toast's Undo. */
+.card-play-state {
+  position: absolute;
+  inset: auto 6px 6px 6px;
+  z-index: 3;
+  padding: 4px 0;
+  border-radius: 5px;
+  background: #000c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+.card-play-state:not(.running) {
+  animation: launch-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes launch-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-play-state {
+    animation: none !important;
+  }
+}
+.toast .toast-undo {
+  width: auto;
+  padding: 2px 8px;
+  font-weight: 700;
+  text-decoration: underline;
+}

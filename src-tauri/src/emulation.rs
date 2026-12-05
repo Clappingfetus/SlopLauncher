@@ -276,6 +276,11 @@ impl Launch {
         command
     }
 }
+/// The emulator program a copy runs in, for timing its sessions.
+pub fn executable(copy: &Copy, db: &Connection) -> Option<std::path::PathBuf> {
+    let settings = settings(db).ok()?;
+    Some(plan(copy, &settings.emulators).ok()?.command().get_program().into())
+}
 pub fn launch(copy: &Copy, db: &Connection) -> Result<String, String> {
     let settings = settings(db)?;
     let plan = plan(copy, &settings.emulators)?;
