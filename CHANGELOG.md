@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.13.0 · December 15, 2026
+## v0.13.0 · December 16, 2026
 
 ### Store
 
