@@ -87,7 +87,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.13.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.13.1 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.1). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -139,8 +139,11 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 - A new Store page with trending, new, top rated and upcoming games by genre.
 - Steam, Epic, GOG, itch.io and gg.deals open inside the app, and sign-ins are remembered.
+- The Store hides games you already own unless you ask for them.
+- Store filters for single-player, multi-player, MMO, free and paid games.
+- Store recommendations based on your recently played games, and a Steam store search box.
 
-Read the [v0.13.0 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.13.1 changelog](CHANGELOG.md) for the complete release notes.
 
 ## Contributors
 

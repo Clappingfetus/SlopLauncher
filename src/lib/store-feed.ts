@@ -1,3 +1,7 @@
+import { steamId } from "./enrichment-identity";
+import { lastPlayedAt } from "./play-activity";
+import type { Game } from "./types";
+
 export interface StoreGame {
   appId: number;
   title: string;
@@ -5,6 +9,9 @@ export interface StoreGame {
   price: string | null;
   image: string;
   cover: string | null;
+  /** Steam's player category IDs. */
+  modes: number[];
+  free: boolean;
 }
 export interface StoreFeed {
   fetchedAt: number;
@@ -56,6 +63,74 @@ export const genres = [
   ["vr", "VR"],
 ] as const;
 export type Genre = (typeof genres)[number][0];
+
+const titleKey = (title: string) =>
+  title
+    .replace(/[™®©]/g, "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+
+// The lists are Steam's, so copies from other stores can only match by title.
+export function ownedMatcher(games: Game[]) {
+  const ids = new Set<number>();
+  const titles = new Set<string>();
+  for (const game of games) {
+    titles.add(titleKey(game.title));
+    for (const copy of game.copies)
+      if (copy.source === "steam") ids.add(Number(copy.sourceId));
+  }
+  titles.delete("");
+  return (game: StoreGame) =>
+    ids.has(game.appId) || titles.has(titleKey(game.title));
+}
+
+const PLAYED = 15;
+
+/** Steam IDs of the 15 games played most recently, once that many have been. */
+export function recentlyPlayedIds(games: Game[]) {
+  const seen = new Set<string>();
+  const recent: Game[] = [];
+  const played = games
+    .filter((game) => (lastPlayedAt(game) ?? 0) > 0)
+    .sort((a, b) => (lastPlayedAt(b) ?? 0) - (lastPlayedAt(a) ?? 0));
+  for (const game of played) {
+    // The same game from two stores is one game played.
+    const key = titleKey(game.title) || game.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recent.push(game);
+    if (recent.length === PLAYED) break;
+  }
+  if (recent.length < PLAYED) return [];
+  return [
+    ...new Set(recent.map(steamId).filter((id): id is number => !!id)),
+  ];
+}
+
+export const playerModes = [
+  ["all", "Show All", 0],
+  ["single", "Single-player", 2],
+  ["multi", "Multi-player", 1],
+  ["mmo", "MMO", 20],
+] as const;
+export const prices = [
+  ["all", "Any price"],
+  ["free", "Free"],
+  ["paid", "Paid"],
+] as const;
+export interface StoreFilter {
+  mode: (typeof playerModes)[number][0];
+  price: (typeof prices)[number][0];
+}
+
+export function matchesFilter(game: StoreGame, filter: StoreFilter) {
+  const category = playerModes.find(([id]) => id === filter.mode)?.[2];
+  if (category && !game.modes.includes(category)) return false;
+  if (filter.price === "all") return true;
+  const free = game.free || game.price === "Free";
+  return free === (filter.price === "free");
+}
 
 export const storePage = (appId: number) =>
   `https://store.steampowered.com/app/${appId}/`;

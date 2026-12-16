@@ -60,6 +60,14 @@ pub struct StoreGame {
     /// Portrait library art, when Steam publishes it.
     #[serde(default)]
     cover: Option<String>,
+    /// Steam's player categories: 2 single-player, 1 multi-player, 20 MMO.
+    #[serde(default)]
+    modes: Vec<u32>,
+    #[serde(default)]
+    free: bool,
+    /// Steam's top tags for the listing, used to rank recommendations.
+    #[serde(skip)]
+    tags: Vec<u32>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -113,18 +121,23 @@ fn parse(html: &str) -> Vec<StoreGame> {
                 price: field(row, r#"discount_final_price[^"]*">([^<]*)<"#),
                 image,
                 cover: None,
+                modes: Vec::new(),
+                free: false,
+                tags: field(row, r#"data-ds-tagids="\[([\d,]*)\]""#)
+                    .map(|ids| ids.split(',').filter_map(|id| id.parse().ok()).collect())
+                    .unwrap_or_default(),
             })
         })
         .collect()
 }
 
 /// A store search parameter that picks which list comes back.
-type List = (&'static str, &'static str);
-const TOP_SELLERS: List = ("filter", "topsellers");
+type List<'a> = (&'a str, &'a str);
+const TOP_SELLERS: List<'static> = ("filter", "topsellers");
 
 async fn search(
     state: &AppState,
-    list: List,
+    list: List<'_>,
     tag: Option<u32>,
     start: u32,
 ) -> Result<Vec<StoreGame>, String> {
@@ -160,7 +173,8 @@ async fn search(
         .await
         .map_err(|_| "Steam returned an unreadable store list.")?;
     let games = parse(body["results_html"].as_str().unwrap_or_default());
-    if games.is_empty() {
+    // No match is an ordinary answer to a typed search, unlike an empty chart.
+    if games.is_empty() && list.0 != "term" {
         return Err("Steam returned no games for this list.".into());
     }
     Ok(games)
@@ -170,7 +184,7 @@ async fn search(
 /// Only the first page has to succeed.
 async fn gather(
     state: &AppState,
-    lists: &[(List, u32)],
+    lists: &[(List<'_>, u32)],
     tag: Option<u32>,
 ) -> Result<Vec<StoreGame>, String> {
     let mut games = Vec::new();
@@ -188,9 +202,15 @@ async fn gather(
     Ok(games)
 }
 
-/// Portrait art by app ID. Newer games keep it under a hashed path that only
-/// the store catalog knows.
-fn covers(body: &Value) -> HashMap<u32, String> {
+#[derive(Default)]
+struct Details {
+    /// Newer games keep portrait art under a hashed path only the catalog knows.
+    cover: Option<String>,
+    modes: Vec<u32>,
+    free: bool,
+}
+
+fn details(body: &Value) -> HashMap<u32, Details> {
     body["response"]["store_items"]
         .as_array()
         .into_iter()
@@ -198,18 +218,29 @@ fn covers(body: &Value) -> HashMap<u32, String> {
         .filter_map(|item| {
             let app_id = u32::try_from(item["appid"].as_u64()?).ok()?;
             let assets = &item["assets"];
-            let url = format!(
-                "https://shared.akamai.steamstatic.com/store_item_assets/{}",
-                assets["asset_url_format"]
-                    .as_str()?
-                    .replace("${FILENAME}", assets["library_capsule"].as_str()?)
-            );
-            crate::artwork::allowed_url(&url).then_some((app_id, url))
+            let cover = assets["asset_url_format"]
+                .as_str()
+                .zip(assets["library_capsule"].as_str())
+                .map(|(format, file)| {
+                    format!(
+                        "https://shared.akamai.steamstatic.com/store_item_assets/{}",
+                        format.replace("${FILENAME}", file)
+                    )
+                })
+                .filter(|url| crate::artwork::allowed_url(url));
+            let modes = item["categories"]["supported_player_categoryids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| u32::try_from(id.as_u64()?).ok())
+                .collect();
+            let free = item["is_free"].as_bool().unwrap_or(false);
+            Some((app_id, Details { cover, modes, free }))
         })
         .collect()
 }
 
-async fn add_covers(state: &AppState, games: &mut [StoreGame]) -> Result<(), String> {
+async fn add_details(state: &AppState, games: &mut [StoreGame]) -> Result<(), String> {
     for batch in games.chunks_mut(100) {
         let ids: Vec<_> = batch.iter().map(|g| json!({"appid": g.app_id})).collect();
         let input = json!({"ids":ids,"context":{"language":"english","country_code":"US"},"data_request":{"include_assets":true}});
@@ -220,9 +251,14 @@ async fn add_covers(state: &AppState, games: &mut [StoreGame]) -> Result<(), Str
                 .query(&[("input_json", input.to_string())]),
         )
         .await?;
-        let found = covers(&body);
+        let mut found = details(&body);
         for game in batch {
-            game.cover = found.get(&game.app_id).cloned();
+            // A game can be in two batches' lists, so look up rather than take.
+            if let Some(extra) = found.get_mut(&game.app_id) {
+                game.cover = extra.cover.clone();
+                game.modes = extra.modes.clone();
+                game.free = extra.free;
+            }
         }
     }
     Ok(())
@@ -240,7 +276,7 @@ pub async fn store_feed(genre: String, refresh: bool, app: AppHandle) -> Result<
     let tag = tag(&genre).ok_or("Unknown genre")?;
     let state = app.state::<AppState>();
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let path = dir.join("store-feed-v3.json");
+    let path = dir.join("store-feed-v4.json");
     let cached = load(&path).remove(&genre);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -263,10 +299,10 @@ pub async fn store_feed(genre: String, refresh: bool, app: AppHandle) -> Result<
         let listed_all = rated.is_ok() && upcoming.is_ok();
         let mut rated = rated.unwrap_or_default();
         let mut upcoming = upcoming.unwrap_or_default();
-        // Without portrait art the lists are still worth showing, but not saving.
+        // Without art and player modes the lists are still worth showing, but not saving.
         complete = listed_all;
         for list in [&mut trending, &mut released, &mut rated, &mut upcoming] {
-            complete &= add_covers(&state, list).await.is_ok();
+            complete &= add_details(&state, list).await.is_ok();
         }
         Ok::<_, String>(StoreFeed {
             fetched_at: now,
@@ -298,6 +334,156 @@ pub async fn store_feed(genre: String, refresh: bool, app: AppHandle) -> Result<
     }
 }
 
+/// Tags so common that sharing them says nothing about two games being alike:
+/// single-player, multi-player, free to play, soundtrack, early access,
+/// atmospheric, indie, action, adventure, casual.
+const BROAD_TAGS: [u32; 10] = [4182, 3859, 113, 1756, 493, 4166, 492, 19, 21, 597];
+
+/// The distinctive tags of each recently played game.
+fn played_tags(body: &Value) -> Vec<HashSet<u32>> {
+    body["response"]["store_items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| {
+            item["tags"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|tag| u32::try_from(tag["tagid"].as_u64()?).ok())
+                .filter(|tag| !BROAD_TAGS.contains(tag))
+                .collect::<HashSet<_>>()
+        })
+        .filter(|tags| !tags.is_empty())
+        .collect()
+}
+
+/// The tags most of the played games share, commonest first.
+fn favourite_tags(played: &[HashSet<u32>], count: usize) -> Vec<u32> {
+    let mut totals = HashMap::<u32, usize>::new();
+    for tag in played.iter().flatten() {
+        *totals.entry(*tag).or_default() += 1;
+    }
+    let mut totals: Vec<_> = totals.into_iter().collect();
+    totals.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    totals.into_iter().take(count).map(|(tag, _)| tag).collect()
+}
+
+/// Candidates alike to what was played: each scores on the three played games
+/// it shares the most tags with, so one niche favourite still counts.
+fn rank(candidates: Vec<StoreGame>, played: &[HashSet<u32>]) -> Vec<StoreGame> {
+    let mut scored: Vec<_> = candidates
+        .into_iter()
+        .filter_map(|game| {
+            let mut shared: Vec<_> = played
+                .iter()
+                .map(|tags| game.tags.iter().filter(|t| tags.contains(t)).count())
+                .collect();
+            shared.sort_unstable_by(|a, b| b.cmp(a));
+            // One tag in common is coincidence.
+            if shared.first().is_none_or(|best| *best < 2) {
+                return None;
+            }
+            Some((shared.iter().take(3).sum::<usize>(), game))
+        })
+        .collect();
+    // Stable, so equal scores keep Steam's popularity order.
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().take(100).map(|(_, game)| game).collect()
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Recommended {
+    played: Vec<u32>,
+    fetched_at: u64,
+    games: Vec<StoreGame>,
+}
+
+/// Store games similar to the given recently played Steam games.
+#[tauri::command]
+pub async fn store_recommendations(
+    mut app_ids: Vec<u32>,
+    refresh: bool,
+    app: AppHandle,
+) -> Result<Vec<StoreGame>, String> {
+    app_ids.sort_unstable();
+    app_ids.dedup();
+    if app_ids.is_empty() || app_ids.len() > 15 {
+        return Err("Recommendations need between 1 and 15 recently played games.".into());
+    }
+    let state = app.state::<AppState>();
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let path = dir.join("store-recommended.json");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let cached: Option<Recommended> = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .filter(|c: &Recommended| c.played == app_ids);
+    if let Some(cached) = cached {
+        if !refresh && now.saturating_sub(cached.fetched_at) < FRESH_MS {
+            return Ok(cached.games);
+        }
+    }
+    let ids: Vec<_> = app_ids.iter().map(|id| json!({"appid": id})).collect();
+    let input = json!({"ids":ids,"context":{"language":"english","country_code":"US"},"data_request":{"include_tag_count":20}});
+    let body = crate::providers::json_response(
+        state
+            .client
+            .get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")
+            .query(&[("input_json", input.to_string())]),
+    )
+    .await?;
+    let played = played_tags(&body);
+    let mut candidates = Vec::new();
+    let mut seen: HashSet<u32> = app_ids.iter().copied().collect();
+    let mut failure = None;
+    for (index, tag) in favourite_tags(&played, 6).into_iter().enumerate() {
+        let mut lists = vec![(TOP_SELLERS, 1)];
+        if index < 2 {
+            lists.push((("sort_by", "Reviews_DESC"), 1));
+        }
+        for list in lists {
+            match gather(&state, &[list], Some(tag)).await {
+                Ok(found) => candidates.extend(found.into_iter().filter(|g| seen.insert(g.app_id))),
+                Err(error) => failure = Some(error),
+            }
+        }
+    }
+    let mut games = rank(candidates, &played);
+    if games.is_empty() {
+        return Err(failure.unwrap_or_else(|| "No similar games were found.".into()));
+    }
+    if add_details(&state, &mut games).await.is_ok() && failure.is_none() {
+        let entry = Recommended { played: app_ids, fetched_at: now, games: games.clone() };
+        if let Ok(bytes) = serde_json::to_vec(&entry) {
+            let _ = std::fs::write(&path, bytes);
+        }
+    }
+    Ok(games)
+}
+
+/// Games matching a typed name, within the chosen genre.
+#[tauri::command]
+pub async fn store_search(
+    term: String,
+    genre: String,
+    app: AppHandle,
+) -> Result<Vec<StoreGame>, String> {
+    let tag = tag(&genre).ok_or("Unknown genre")?;
+    let term = term.trim();
+    if term.is_empty() || term.chars().count() > 80 {
+        return Err("Search with 1 to 80 characters.".into());
+    }
+    let state = app.state::<AppState>();
+    let mut games = search(&state, ("term", term), tag, 0).await?;
+    // Results are still useful without portrait art.
+    let _ = add_details(&state, &mut games).await;
+    Ok(games)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,14 +511,31 @@ mod tests {
     }
 
     #[test]
-    fn builds_portrait_art_from_the_catalog() {
+    fn reads_art_modes_and_price_from_the_catalog() {
         let body = json!({"response":{"store_items":[
-            {"appid":620,"assets":{"asset_url_format":"steam/apps/620/${FILENAME}?t=1","library_capsule":"abc/library_capsule.jpg"}},
+            {"appid":620,"is_free":true,"categories":{"supported_player_categoryids":[2,1]},"assets":{"asset_url_format":"steam/apps/620/${FILENAME}?t=1","library_capsule":"abc/library_capsule.jpg"}},
             {"appid":621,"assets":{}}
         ]}});
-        let found = covers(&body);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[&620], "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg?t=1");
+        let found = details(&body);
+        assert_eq!(found[&620].cover.as_deref(), Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg?t=1"));
+        assert_eq!(found[&620].modes, [2, 1]);
+        assert!(found[&620].free);
+        assert!(found[&621].cover.is_none() && found[&621].modes.is_empty());
+    }
+
+    #[test]
+    fn recommends_games_that_share_tags_with_what_was_played() {
+        let body = json!({"response":{"store_items":[
+            {"tags":[{"tagid":1},{"tagid":2},{"tagid":4182}]},
+            {"tags":[{"tagid":2},{"tagid":3}]}
+        ]}});
+        let played = played_tags(&body);
+        assert_eq!(favourite_tags(&played, 2), [2, 1]);
+        let game = |id: u32, tags: &str| parse(&format!(
+            r#"<a href="https://store.steampowered.com/app/{id}/x/" data-ds-appid="{id}" data-ds-tagids="[{tags}]"><img src="https://shared.fastly.steamstatic.com/{id}.jpg"><span class="title">G</span></a>"#
+        )).remove(0);
+        let ranked = rank(vec![game(10, "2,4182"), game(11, "2,3"), game(12, "1,2,3")], &played);
+        assert_eq!(ranked.iter().map(|g| g.app_id).collect::<Vec<_>>(), [12, 11]);
     }
 
     #[test]

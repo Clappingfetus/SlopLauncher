@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.13.1 · December 16, 2026
+
+### Store
+
+- Games already in your library are now hidden. Tick **Show owned games** to see them; the choice is remembered. Games are matched by Steam ID, or by title for copies from other stores.
+- Quick filters show all, single-player, multi-player or MMO games, and any price, free or paid.
+- A **Recommended** section at the top suggests games similar to your last 15 recently played games, once you have played at least 15.
+- A search box finds any game on the Steam store.
+
+[Compare v0.13.0 and v0.13.1](https://github.com/Clappingfetus/SlopLauncher/compare/v0.13.0...v0.13.1).
+
 ## v0.13.0 · December 16, 2026
 
 ### Store

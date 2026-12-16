@@ -1340,7 +1340,9 @@ fn main() {
             webpage::open_web_page,
             webpage::place_web_page,
             webpage::web_page_action,
-            storefront::store_feed
+            storefront::store_feed,
+            storefront::store_recommendations,
+            storefront::store_search
         ]))
         .run(tauri::generate_context!())
         .expect("Could not start SlopLauncher");

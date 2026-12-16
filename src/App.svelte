@@ -84,7 +84,12 @@
   import GameNews from "./components/GameNews.svelte";
   import StatsPage from "./components/StatsPage.svelte";
   import StorePage from "./components/StorePage.svelte";
-  import type { Genre } from "./lib/store-feed";
+  import {
+    ownedMatcher,
+    recentlyPlayedIds,
+    type Genre,
+    type StoreFilter,
+  } from "./lib/store-feed";
   import BigPicture from "./components/bigpicture/BigPicture.svelte";
   import StarRating from "./components/StarRating.svelte";
   import LaunchOptionsForm from "./components/LaunchOptionsForm.svelte";
@@ -874,14 +879,12 @@
   }
   // The chosen genre stays put while moving between pages.
   let storeGenre = $state<Genre>("all");
-  let ownedSteamIds = $derived(
-    new Set(
-      page === "store"
-        ? games.flatMap((g) =>
-            g.copies.filter((c) => c.source === "steam").map((c) => Number(c.sourceId)),
-          )
-        : [],
-    ),
+  let storeFilter = $state<StoreFilter>({ mode: "all", price: "all" });
+  let storeQuery = $state("");
+  let ownedInStore = $derived(ownedMatcher(page === "store" ? games : []));
+  // A string, so unrelated library updates do not ask for recommendations again.
+  let playedForStore = $derived(
+    page === "store" ? recentlyPlayedIds(games).join(",") : "",
   );
   function showStore() {
     closeModal();
@@ -4076,7 +4079,16 @@
         }}
       />
     {:else if page === "store" && !selected}
-      <StorePage bind:genre={storeGenre} owned={ownedSteamIds} onopen={openStorefront} />
+      <StorePage
+        bind:genre={storeGenre}
+        bind:query={storeQuery}
+        bind:filter={storeFilter}
+        played={playedForStore}
+        owned={ownedInStore}
+        showOwned={!!settings.extras?.storeShowOwned}
+        onshowowned={(storeShowOwned) => setExtras({ storeShowOwned })}
+        onopen={openStorefront}
+      />
     {:else if page === "settings"}
       <main class="settings-page" aria-labelledby="settings-page-title">
         <div class="settings-page-heading">

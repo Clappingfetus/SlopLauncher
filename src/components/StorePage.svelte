@@ -1,25 +1,45 @@
 <script lang="ts">
-  import { RotateCw, Tag } from "@lucide/svelte";
+  import { RotateCw, Search, Tag } from "@lucide/svelte";
   import { sourceIcons } from "../lib/source-icons";
-  import { desktop, storeFeed } from "../lib/backend";
+  import {
+    desktop,
+    storeFeed,
+    storeRecommendations,
+    storeSearch,
+  } from "../lib/backend";
   import {
     genres,
+    matchesFilter,
+    playerModes,
+    prices,
     recentlyReleased,
     stillUpcoming,
     storefronts,
     storePage,
     type Genre,
     type StoreFeed,
+    type StoreFilter,
     type StoreGame,
   } from "../lib/store-feed";
 
   let {
     genre = $bindable(),
+    query = $bindable(),
+    filter = $bindable(),
+    played,
     owned,
+    showOwned,
+    onshowowned,
     onopen,
   }: {
     genre: Genre;
-    owned: Set<number>;
+    query: string;
+    filter: StoreFilter;
+    /** Recently played Steam IDs; empty until enough games have been played. */
+    played: string;
+    owned: (game: StoreGame) => boolean;
+    showOwned: boolean;
+    onshowowned: (show: boolean) => void;
     onopen: (url: string) => void;
   } = $props();
 
@@ -51,28 +71,113 @@
     if (desktop) void load(value);
   });
 
+  const visible = (games: StoreGame[]) =>
+    games.filter(
+      (game) => (showOwned || !owned(game)) && matchesFilter(game, filter),
+    );
+  let filtered = $derived(filter.mode !== "all" || filter.price !== "all");
+  let recommended = $state.raw<StoreGame[] | null>(null);
+  let recommendedError = $state("");
+  let recommendRequest = 0;
+  async function recommend(ids: string, refresh = false) {
+    const current = ++recommendRequest;
+    recommendedError = "";
+    try {
+      const next = await storeRecommendations(
+        ids.split(",").map(Number),
+        refresh,
+      );
+      if (current === recommendRequest) recommended = next;
+    } catch (cause) {
+      if (current === recommendRequest) recommendedError = String(cause);
+    }
+  }
+  $effect(() => {
+    const ids = played;
+    recommended = null;
+    recommendRequest++;
+    if (ids && desktop) void recommend(ids);
+  });
+
+  // Results arrive after a pause in typing; a newer search replaces an older one.
+  let term = $derived(query.trim());
+  let results = $state.raw<StoreGame[] | null>(null);
+  let searchError = $state("");
+  let searchRequest = 0;
+  let retries = $state(0);
+  $effect(() => {
+    const value = term;
+    const within = genre;
+    retries;
+    const current = ++searchRequest;
+    results = null;
+    searchError = "";
+    if (!value || !desktop) return;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await storeSearch(value, within);
+        if (current === searchRequest) results = next;
+      } catch (cause) {
+        if (current === searchRequest) searchError = String(cause);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  });
+  let hiddenOwned = $derived(
+    !showOwned && results ? results.filter((game) => owned(game)).length : 0,
+  );
+
   let sections = $derived(
-    feed
+    term && desktop
       ? [
+          {
+            title: "Search results",
+            empty: searchError
+              ? searchError
+              : !results
+                ? "Searching Steam…"
+                : results.length
+                  ? "Every match is hidden by your filters or already owned."
+                  : "No games match that search.",
+            games: visible(results ?? []),
+          },
+        ]
+      : feed
+      ? [
+          // Recommendations draw on every genre, so they sit with "All".
+          ...(played && genre === "all"
+            ? [
+                {
+                  title: "Recommended",
+                  note: "Based on recently played games",
+                  empty: recommendedError
+                    ? recommendedError
+                    : recommended
+                      ? "No new recommendations right now."
+                      : "Finding games like the ones you play…",
+                  games: visible(recommended ?? []),
+                },
+              ]
+            : []),
           {
             title: "Trending",
             empty: "Nothing is trending here right now.",
-            games: feed.trending,
+            games: visible(feed.trending),
           },
           {
             title: "New releases",
             empty: "No popular releases here in the last few months.",
-            games: recentlyReleased(feed.released, Date.now()),
+            games: visible(recentlyReleased(feed.released, Date.now())),
           },
           {
             title: "Top rated",
             empty: "No rated games here yet.",
-            games: feed.rated,
+            games: visible(feed.rated),
           },
           {
             title: "Coming soon",
             empty: "No upcoming games listed right now.",
-            games: stillUpcoming(feed.upcoming, Date.now()),
+            games: visible(stillUpcoming(feed.upcoming, Date.now())),
           },
         ]
       : [],
@@ -103,6 +208,22 @@
   </div>
   <div class="page-eyebrow">DISCOVER</div>
   <h1 id="store-title">Store</h1>
+  <div class="store-search">
+    <Search size={15} />
+    <input
+      type="search"
+      bind:value={query}
+      maxlength="80"
+      placeholder="Search Steam games"
+      aria-label="Search Steam games"
+      onkeydown={(event) => {
+        if (event.key === "Escape" && query) {
+          event.stopPropagation();
+          query = "";
+        }
+      }}
+    />
+  </div>
   <div class="store-toolbar">
     <div class="genres" role="group" aria-label="Genre">
       {#each genres as [id, label] (id)}<button
@@ -116,7 +237,10 @@
         aria-label="Refresh store lists"
         title="Refresh store lists"
         disabled={loading}
-        onclick={() => load(genre, true)}
+        onclick={() => {
+          void load(genre, true);
+          if (played) void recommend(played, true);
+        }}
         ><RotateCw size={15} class={loading ? "spin" : ""} /></button
       >{/if}
   </div>
@@ -134,19 +258,57 @@
     <p class="store-note" role="status">Loading games…</p>
   {/if}
 
-  {#if sections.length}<div class="store-jump" role="group" aria-label="Store sections">
-      {#each sections as section (section.title)}<button
-          class="text-button"
-          onclick={() =>
-            document
-              .querySelector(`.store-page [aria-label="${section.title}"]`)
-              ?.scrollIntoView()}>{section.title}</button
-        >{/each}
+  {#if sections.length}<div class="store-filters">
+      <div class="segments" role="group" aria-label="Players">
+        {#each playerModes as [id, label] (id)}<button
+            class:active={filter.mode === id}
+            aria-pressed={filter.mode === id}
+            onclick={() => (filter = { ...filter, mode: id })}>{label}</button
+          >{/each}
+      </div>
+      <div class="segments" role="group" aria-label="Price">
+        {#each prices as [id, label] (id)}<button
+            class:active={filter.price === id}
+            aria-pressed={filter.price === id}
+            onclick={() => (filter = { ...filter, price: id })}>{label}</button
+          >{/each}
+      </div>
+    </div>
+    <div class="store-bar">
+      <div class="store-jump" role="group" aria-label="Store sections" class:hidden={!!term}>
+        {#each sections as section (section.title)}<button
+            class="text-button"
+            onclick={() =>
+              document
+                .querySelector(`.store-page [aria-label="${section.title}"]`)
+                ?.scrollIntoView()}>{section.title}</button
+          >{/each}
+      </div>
+      <label class="store-owned"
+        ><input
+          type="checkbox"
+          checked={showOwned}
+          onchange={(event) => onshowowned(event.currentTarget.checked)}
+        />Show owned games</label
+      >
     </div>{/if}
+
+  {#if term && searchError}<button class="text-button" onclick={() => retries++}
+      >Search again</button
+    >{/if}
+  {#if term && hiddenOwned}<p class="store-note">
+      {hiddenOwned}
+      {hiddenOwned === 1 ? "match you own is" : "matches you own are"} hidden.
+      <button class="text-button" onclick={() => onshowowned(true)}>Show owned games</button>
+    </p>{/if}
 
   {#each sections as section (section.title)}
     <section aria-label={section.title}>
-      <h2>{section.title} <span class="count">{section.games.length || ""}</span></h2>
+      <h2>
+        {section.title}
+        {#if "note" in section && section.note}<span class="count">({section.note})</span>{/if}
+        <span class="count">{section.games.length || ""}</span>
+      </h2>
       {#if section.games.length}
         <div class="store-grid">
           {#each section.games.slice(0, limits[section.title] ?? PAGE) as game (game.appId)}
@@ -161,7 +323,7 @@
               <span class="store-name" title={game.title}>{game.title}</span>
               <span class="store-meta">
                 <span>{game.released || "Date to be announced"}</span>
-                {#if owned.has(game.appId)}<span class="owned">In library</span>
+                {#if owned(game)}<span class="owned">In library</span>
                 {:else if game.price}<span>{game.price}</span>{/if}
               </span>
             </button>
@@ -173,7 +335,11 @@
               (limits[section.title] = (limits[section.title] ?? PAGE) + PAGE)}
             >Show more ({section.games.length - (limits[section.title] ?? PAGE)} left)</button
           >{/if}
-      {:else}<p class="store-note">{section.empty}</p>{/if}
+      {:else}<p class="store-note">
+          {filtered && !term && !("note" in section)
+            ? "No games here match these filters."
+            : section.empty}
+        </p>{/if}
     </section>
   {/each}
   {#if feed}<p class="store-source">
@@ -285,12 +451,86 @@
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--text);
   }
+  .store-search {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    max-width: 440px;
+    margin-top: 12px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .store-search:focus-within {
+    border-color: var(--accent);
+  }
+  :global(:root .workspace) .store-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .store-jump.hidden {
+    visibility: hidden;
+  }
+  .store-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .segments {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .segments button {
+    padding: 5px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .segments button + button {
+    border-left: 1px solid var(--line);
+  }
+  .segments button:hover {
+    color: var(--text);
+  }
+  .segments button.active {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+    color: var(--text);
+  }
+  .store-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+  }
   .store-jump {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
     gap: 16px;
-    margin-top: 10px;
+  }
+  .store-owned {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
   }
   h2 {
     font-size: 15px;

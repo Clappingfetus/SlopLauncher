@@ -242,6 +242,8 @@ export interface InterfaceExtras {
   tray?: boolean;
   controller?: boolean;
   seenVersion?: string;
+  /** The Store leaves out games already in the library unless this is on. */
+  storeShowOwned?: boolean;
   startPage?: "home" | "library" | "last";
   lastView?: { page: "home" | "library"; filter: string };
   accent?: string;
