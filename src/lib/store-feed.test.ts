@@ -7,6 +7,7 @@ const game = (released: string) => ({
   released,
   price: null,
   image: "",
+  cover: null,
 });
 const now = Date.parse("Dec 15, 2026");
 const list = [

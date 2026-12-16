@@ -4,10 +4,13 @@ export interface StoreGame {
   released: string;
   price: string | null;
   image: string;
+  cover: string | null;
 }
 export interface StoreFeed {
   fetchedAt: number;
+  trending: StoreGame[];
   released: StoreGame[];
+  rated: StoreGame[];
   upcoming: StoreGame[];
   warning?: string;
 }
@@ -32,6 +35,25 @@ export const genres = [
   ["puzzle", "Puzzle"],
   ["racing", "Racing"],
   ["sports", "Sports"],
+  ["shooter", "Shooter"],
+  ["fps", "FPS"],
+  ["fighting", "Fighting"],
+  ["platformer", "Platformer"],
+  ["roguelike", "Roguelike"],
+  ["soulslike", "Souls-like"],
+  ["metroidvania", "Metroidvania"],
+  ["jrpg", "JRPG"],
+  ["survival", "Survival"],
+  ["openworld", "Open World"],
+  ["stealth", "Stealth"],
+  ["citybuilder", "City Builder"],
+  ["management", "Management"],
+  ["cards", "Card Game"],
+  ["visualnovel", "Visual Novel"],
+  ["cozy", "Cozy"],
+  ["casual", "Casual"],
+  ["coop", "Co-op"],
+  ["vr", "VR"],
 ] as const;
 export type Genre = (typeof genres)[number][0];
 
@@ -45,7 +67,7 @@ export const exactDate = (released: string) =>
     : NaN;
 
 const DAY = 86_400_000;
-const RECENT_DAYS = 120;
+const RECENT_DAYS = 180;
 
 // Steam's lists keep its popularity order but include older games that are
 // having a moment, and titles that have shipped since they were wishlisted.

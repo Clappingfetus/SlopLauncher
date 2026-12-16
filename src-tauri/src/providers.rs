@@ -99,6 +99,7 @@ impl Runtime {
     pub(crate) async fn pace(&self, provider: &str) {
         let delay = match provider {
             "igdb" => 310,
+            "store" => 350,
             "steamgriddb" => 400,
             _ => 1000,
         };

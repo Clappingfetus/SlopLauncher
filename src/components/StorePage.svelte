@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ExternalLink, RotateCw } from "@lucide/svelte";
+  import { RotateCw, Tag } from "@lucide/svelte";
+  import { sourceIcons } from "../lib/source-icons";
   import { desktop, storeFeed } from "../lib/backend";
   import {
     genres,
@@ -26,6 +27,9 @@
   let loading = $state(false);
   let error = $state("");
   let request = 0;
+  // Long lists open a page at a time.
+  const PAGE = 30;
+  let limits = $state<Record<string, number>>({});
 
   async function load(value: Genre, refresh = false) {
     const current = ++request;
@@ -43,6 +47,7 @@
   $effect(() => {
     const value = genre;
     feed = null;
+    limits = {};
     if (desktop) void load(value);
   });
 
@@ -50,41 +55,54 @@
     feed
       ? [
           {
+            title: "Trending",
+            empty: "Nothing is trending here right now.",
+            games: feed.trending,
+          },
+          {
             title: "New releases",
             empty: "No popular releases here in the last few months.",
-            games: recentlyReleased(feed.released, Date.now()).slice(0, 18),
+            games: recentlyReleased(feed.released, Date.now()),
+          },
+          {
+            title: "Top rated",
+            empty: "No rated games here yet.",
+            games: feed.rated,
           },
           {
             title: "Coming soon",
             empty: "No upcoming games listed right now.",
-            games: stillUpcoming(feed.upcoming, Date.now()).slice(0, 18),
+            games: stillUpcoming(feed.upcoming, Date.now()),
           },
         ]
       : [],
   );
-  // The store's small capsule is soft on scaled displays; the header art is not.
-  const sharp = (game: StoreGame) =>
-    game.image.replace("capsule_231x87", "header");
+  // Games without portrait art show the wide listing image, uncropped.
   function fallback(event: Event, game: StoreGame) {
     const image = event.currentTarget as HTMLImageElement;
-    if (image.src !== game.image) image.src = game.image;
+    if (image.src === game.image) return;
+    image.src = game.image;
+    image.classList.add("wide");
   }
 </script>
 
 <main class="store-page" aria-labelledby="store-title">
-  <div class="store-heading">
-    <div>
-      <div class="page-eyebrow">DISCOVER</div>
-      <h1 id="store-title">Store</h1>
-    </div>
-    <div class="store-fronts" role="group" aria-label="Browse a storefront">
-      {#each storefronts as store (store.id)}<button
-          class="secondary-button"
-          onclick={() => onopen(store.url)}
-          >{store.name}<ExternalLink size={13} /></button
-        >{/each}
-    </div>
+  <div class="store-fronts" role="group" aria-label="Browse a storefront">
+    {#each storefronts as store (store.id)}<button
+        data-store={store.id}
+        onclick={() => onopen(store.url)}
+      >
+        <span class="front-icon" aria-hidden="true"
+          >{#if store.id === "ggdeals"}<Tag size={22} />{:else}<img
+              src={sourceIcons[store.id]}
+              alt=""
+            />{/if}</span
+        >
+        <span>{store.name}</span>
+      </button>{/each}
   </div>
+  <div class="page-eyebrow">DISCOVER</div>
+  <h1 id="store-title">Store</h1>
   <div class="store-toolbar">
     <div class="genres" role="group" aria-label="Genre">
       {#each genres as [id, label] (id)}<button
@@ -116,15 +134,26 @@
     <p class="store-note" role="status">Loading games…</p>
   {/if}
 
+  {#if sections.length}<div class="store-jump" role="group" aria-label="Store sections">
+      {#each sections as section (section.title)}<button
+          class="text-button"
+          onclick={() =>
+            document
+              .querySelector(`.store-page [aria-label="${section.title}"]`)
+              ?.scrollIntoView()}>{section.title}</button
+        >{/each}
+    </div>{/if}
+
   {#each sections as section (section.title)}
     <section aria-label={section.title}>
-      <h2>{section.title}</h2>
+      <h2>{section.title} <span class="count">{section.games.length || ""}</span></h2>
       {#if section.games.length}
         <div class="store-grid">
-          {#each section.games as game (game.appId)}
+          {#each section.games.slice(0, limits[section.title] ?? PAGE) as game (game.appId)}
             <button class="store-card" onclick={() => onopen(storePage(game.appId))}>
               <img
-                src={sharp(game)}
+                class:wide={!game.cover}
+                src={game.cover ?? game.image}
                 alt=""
                 loading="lazy"
                 onerror={(event) => fallback(event, game)}
@@ -138,6 +167,12 @@
             </button>
           {/each}
         </div>
+        {#if section.games.length > (limits[section.title] ?? PAGE)}<button
+            class="secondary-button store-more"
+            onclick={() =>
+              (limits[section.title] = (limits[section.title] ?? PAGE) + PAGE)}
+            >Show more ({section.games.length - (limits[section.title] ?? PAGE)} left)</button
+          >{/if}
       {:else}<p class="store-note">{section.empty}</p>{/if}
     </section>
   {/each}
@@ -156,32 +191,85 @@
     scrollbar-width: thin;
     padding-bottom: 36px;
   }
-  .store-heading,
   .store-toolbar {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
-    flex-wrap: wrap;
     gap: 10px;
-  }
-  .store-toolbar {
-    align-items: center;
-    flex-wrap: nowrap;
     margin: 14px 0 4px;
   }
-  .store-fronts,
   .genres {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
   }
-  .store-fronts button {
+  .store-fronts {
     display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .store-fronts button {
+    --brand: #2a75bb;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 176px;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    padding: 14px 8px 11px;
+    border: 1px solid color-mix(in srgb, var(--brand) 55%, transparent);
+    border-radius: 12px;
+    background: linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--brand) 45%, var(--surface)),
+      var(--surface) 80%
+    );
+    box-shadow: 0 6px 16px #0005;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      transform 0.15s,
+      box-shadow 0.15s,
+      border-color 0.15s;
+  }
+  .store-fronts button[data-store="epic"] {
+    --brand: #8a8a94;
+  }
+  .store-fronts button[data-store="gog"] {
+    --brand: #8e44c9;
+  }
+  .store-fronts button[data-store="itch"] {
+    --brand: #fa5c5c;
+  }
+  .store-fronts button[data-store="ggdeals"] {
+    --brand: #16a8c7;
+  }
+  .store-fronts button:hover,
+  .store-fronts button:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--brand);
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--brand) 40%, transparent);
+  }
+  .front-icon {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: #0006;
+  }
+  .front-icon img {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
   }
   .genres button {
-    padding: 5px 11px;
+    padding: 4px 10px;
     border: 1px solid var(--line);
     border-radius: 999px;
     background: transparent;
@@ -197,13 +285,20 @@
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--text);
   }
+  .store-jump {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 10px;
+  }
   h2 {
     font-size: 15px;
     margin: 18px 0 10px;
   }
   .store-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
     gap: 10px;
   }
   .store-card {
@@ -226,8 +321,21 @@
   }
   .store-card img {
     width: 100%;
-    aspect-ratio: 460 / 215;
+    aspect-ratio: 2 / 3;
     object-fit: cover;
+    background: #000;
+  }
+  .store-card img.wide {
+    object-fit: contain;
+  }
+  .count {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--faint);
+  }
+  .store-more {
+    display: block;
+    margin: 12px auto 0;
   }
   .store-name,
   .store-meta {
