@@ -53,6 +53,7 @@
     CheckCheck,
     Unplug,
     FlaskConical,
+    Store,
   } from "@lucide/svelte";
   import Cover from "./components/Cover.svelte";
   import HomeScreen from "./components/HomeScreen.svelte";
@@ -82,6 +83,8 @@
   import GameLinks from "./components/GameLinks.svelte";
   import GameNews from "./components/GameNews.svelte";
   import StatsPage from "./components/StatsPage.svelte";
+  import StorePage from "./components/StorePage.svelte";
+  import type { Genre } from "./lib/store-feed";
   import BigPicture from "./components/bigpicture/BigPicture.svelte";
   import StarRating from "./components/StarRating.svelte";
   import LaunchOptionsForm from "./components/LaunchOptionsForm.svelte";
@@ -276,7 +279,7 @@
     sort = $state("title"),
     scopedSort = $state("home-activity"),
     showFilters = $state(false);
-  let page = $state<"home" | "library" | "sources" | "settings" | "setup" | "stats">(
+  let page = $state<"home" | "library" | "sources" | "settings" | "setup" | "stats" | "store">(
       "home",
     ),
     selectedId = $state<string | null>(null),
@@ -867,6 +870,24 @@
     closeModal();
     selectedId = null;
     page = "stats";
+    window.history.replaceState({}, "");
+  }
+  // The chosen genre stays put while moving between pages.
+  let storeGenre = $state<Genre>("all");
+  let ownedSteamIds = $derived(
+    new Set(
+      page === "store"
+        ? games.flatMap((g) =>
+            g.copies.filter((c) => c.source === "steam").map((c) => Number(c.sourceId)),
+          )
+        : [],
+    ),
+  );
+  function showStore() {
+    closeModal();
+    selectedId = null;
+    webPage = null;
+    page = "store";
     window.history.replaceState({}, "");
   }
   let bigPicture = $state(false);
@@ -2262,18 +2283,24 @@
   }
   // A resource page belongs to the details view it was opened from. It closes
   // when that game goes away or is renamed, not when background metadata lands.
+  // A storefront page has no game and belongs to the Store.
   let webPage = $state.raw<{
     url: string;
-    gameId: string;
+    gameId: string | null;
     title: string;
   } | null>(null);
   $effect(() => {
-    if (
-      webPage &&
-      (selected?.id !== webPage.gameId || selected.title !== webPage.title)
-    )
-      webPage = null;
+    if (!webPage) return;
+    const gone =
+      webPage.gameId === null
+        ? page !== "store" || !!selected
+        : selected?.id !== webPage.gameId || selected.title !== webPage.title;
+    if (gone) webPage = null;
   });
+  function openStorefront(url: string) {
+    if (api.desktop) webPage = { url, gameId: null, title: "" };
+    else window.open(url, "_blank", "noopener,noreferrer");
+  }
   function popstate() {
     const returnToSearch = selectedId !== null && detailsFromSearch;
     const id = window.history.state?.slopGame;
@@ -2923,6 +2950,8 @@
   function openGame(g: Game, fromSearch = false) {
     if (page === "library") libraryScroll = savedLibraryScroll;
     detailsOrigin = page === "home" ? "home" : "library";
+    // The Store has no details of its own; a library game opened there leaves it.
+    if (page === "store") page = "library";
     detailsFromSearch = fromSearch;
     const slopFilteredCopy = page === "library" && !!scopedCopyMatcher;
     detailsCopyScopeId = slopFilteredCopy ? g.id : null;
@@ -3203,7 +3232,11 @@
     } else if (action === "up" || action === "down" || action === "left" || action === "right")
       moveFocus(
         action,
-        selectedId ? ".details-page button, .details-page a" : `${coverSelector}, .shelf-title`,
+        selectedId
+          ? ".details-page button, .details-page a"
+          : page === "store"
+            ? ".store-page button"
+            : `${coverSelector}, .shelf-title`,
       );
   }
   $effect(() => {
@@ -3272,6 +3305,7 @@
       go("favorites", "Favorites", () => navigate("favorites")),
       go("hidden", "Hidden games", () => navigate("hidden")),
       go("stats", "Stats", showStats, "playtime hours year review backlog"),
+      go("store", "Store", showStore, "shop buy new releases upcoming steam epic gog itch gg deals"),
       go("big", "Big picture mode", () => setBigPicture(true), "full screen controller tv couch"),
       go("sources", "Sources", showSources, "accounts stores connect sync"),
       go("settings", "Settings", showSettings, "options preferences theme"),
@@ -3739,6 +3773,9 @@
           >{favoriteCount || ""}</span
         ></button
       >
+      <button class:nav-active={page === "store"} onclick={showStore}
+        ><Store size={18} /><span>Store</span></button
+      >
       <button
         class:nav-active={page === "library" && filter === "hidden"}
         aria-label="Hidden Games"
@@ -3896,12 +3933,18 @@
                     ? "Sources"
                     : page === "stats"
                       ? "Stats"
-                      : title}</span
+                      : page === "store"
+                        ? "Store"
+                        : title}</span
         >
       </div>
       {#if webPage}
         {#key webPage}<WebPageBar
             url={webPage.url}
+            area={webPage.gameId === null
+              ? ".workspace > .store-page"
+              : ".workspace > .details-page"}
+            back={webPage.gameId === null ? "Back to Store" : "Back to Game Details"}
             onclose={() => (webPage = null)}
             onerror={(message) => notify(message, true)}
           />{/key}
@@ -4032,6 +4075,8 @@
           openGame(game);
         }}
       />
+    {:else if page === "store" && !selected}
+      <StorePage bind:genre={storeGenre} owned={ownedSteamIds} onopen={openStorefront} />
     {:else if page === "settings"}
       <main class="settings-page" aria-labelledby="settings-page-title">
         <div class="settings-page-heading">

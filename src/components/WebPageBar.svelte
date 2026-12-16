@@ -10,10 +10,15 @@
   import { openWebPage, placeWebPage, webPageAction } from "../lib/backend";
   let {
     url,
+    area,
+    back,
     onclose,
     onerror,
   }: {
     url: string;
+    /** The element the page covers. */
+    area: string;
+    back: string;
     onclose: () => void;
     onerror: (message: string) => void;
   } = $props();
@@ -22,17 +27,15 @@
   // The page is a native layer above the app, so it follows the details area
   // and steps aside for anything that has to be drawn over it.
   function bounds() {
-    const area = document
-      .querySelector(".workspace > .details-page")
-      ?.getBoundingClientRect();
-    if (!area) return null;
+    const rect = document.querySelector(area)?.getBoundingClientRect();
+    if (!rect) return null;
     const toast = document.querySelector(".toast")?.getBoundingClientRect();
-    const bottom = toast ? Math.min(area.bottom, toast.top - 8) : area.bottom;
+    const bottom = toast ? Math.min(rect.bottom, toast.top - 8) : rect.bottom;
     return {
-      x: area.left,
-      y: area.top,
-      width: area.width,
-      height: Math.max(1, bottom - area.top),
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: Math.max(1, bottom - rect.top),
     };
   }
   const covered = () =>
@@ -65,7 +68,7 @@
       onclose();
     });
     const resize = new ResizeObserver(sync);
-    resize.observe(document.querySelector(".workspace > .details-page")!);
+    resize.observe(document.querySelector(area)!);
     const changes = new MutationObserver(sync);
     changes.observe(document.body, {
       subtree: true,
@@ -88,7 +91,7 @@
 
 <div class="web-page-bar" role="toolbar" aria-label="Web page controls">
   <button class="web-page-return" onclick={onclose}
-    ><Undo2 size={15} />Back to Game Details</button
+    ><Undo2 size={15} />{back}</button
   >
   {#each [{ action: "back", label: "Previous page", icon: ArrowLeft }, { action: "forward", label: "Next page", icon: ArrowRight }, { action: "reload", label: "Refresh page", icon: RotateCw }, { action: "external", label: "Open in your browser", icon: ExternalLink }] as const as item (item.action)}
     <button

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.13.0 · December 15, 2026
+
+### Store
+
+- A new Store page above Hidden Games shows popular new releases and upcoming games, with genre filters. Lists and prices come from the public Steam store (US) and are cached for six hours. Games you own on Steam are marked.
+- Buttons open Steam, Epic Games, GOG, itch.io and gg.deals inside SlopLauncher. Cookies are kept on this PC, so sign-ins are remembered between visits.
+
+[Compare v0.12.0 and v0.13.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.12.0...v0.13.0).
+
 ## v0.12.0 · December 5, 2026
 
 ### Big picture mode, rebuilt

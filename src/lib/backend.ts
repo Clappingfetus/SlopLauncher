@@ -14,6 +14,7 @@ import {
   type ArtworkCatalogRecord,
 } from "./artwork-catalog";
 import { listen } from "@tauri-apps/api/event";
+import type { StoreFeed } from "./store-feed";
 import { currentResult } from "./enrichment-identity";
 import { invoke, isTauri, convertFileSrc } from "@tauri-apps/api/core";
 import {
@@ -182,6 +183,8 @@ export const placeWebPage = (bounds: WebPageBounds, visible: boolean) =>
 export const webPageAction = (
   action: "back" | "forward" | "reload" | "external" | "close",
 ) => webPage("web_page_action", { action });
+export const storeFeed = (genre: string, refresh: boolean) =>
+  invoke<StoreFeed>("store_feed", { genre, refresh });
 export async function checkInstallations(
   copies: { gameId: string; copyId: string }[],
 ): Promise<{ gameId: string; copy: Copy }[]> {

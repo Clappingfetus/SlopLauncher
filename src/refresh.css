@@ -305,6 +305,7 @@
 :root .workspace .home-page,
 :root .workspace .settings-page,
 :root .workspace .sources-page,
+:root .workspace .store-page,
 :root .workspace .library-page {
   padding-top: 20px;
   padding-inline: 36px;
@@ -317,7 +318,8 @@
 :root .workspace .library-heading h1,
 :root .workspace .home-heading h1,
 :root .workspace .settings-page h1,
-:root .workspace .sources-heading h1 {
+:root .workspace .sources-heading h1,
+:root .workspace .store-page h1 {
   font-size: 27px;
   font-weight: 700;
   line-height: 1.15;

@@ -1,7 +1,6 @@
 /** Shown once after updating. Replace these with each release. */
 export const highlights = [
-  "Big picture mode is rebuilt, with its own game pages, search, stats and settings.",
-  "Clearer controller navigation with button hints and an on-screen keyboard.",
-  "The Stats page has a new design.",
-  "The opening animation and cover shine now work when Windows animations are off.",
+  "A new Store page shows popular new releases and upcoming games by genre.",
+  "Browse Steam, Epic, GOG, itch.io and gg.deals without leaving SlopLauncher.",
+  "Store sign-ins are remembered between visits.",
 ];

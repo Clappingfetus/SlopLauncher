@@ -23,6 +23,7 @@ mod nexus;
 mod providers;
 mod screenscraper;
 mod sessions;
+mod storefront;
 mod stores;
 mod tags;
 mod uninstall;
@@ -371,6 +372,7 @@ fn resource_url(url: &str) -> Result<reqwest::Url, String> {
                         | "store.steampowered.com"
                         | "itch.io"
                         | "store.epicgames.com"
+                        | "gg.deals"
                         | "www.gog.com"
                         | "gog.com"
                         | "www.nexusmods.com"
@@ -1337,7 +1339,8 @@ fn main() {
             updater::open_releases_page,
             webpage::open_web_page,
             webpage::place_web_page,
-            webpage::web_page_action
+            webpage::web_page_action,
+            storefront::store_feed
         ]))
         .run(tauri::generate_context!())
         .expect("Could not start SlopLauncher");

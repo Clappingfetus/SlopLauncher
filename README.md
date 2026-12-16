@@ -44,6 +44,7 @@ Underneath the vibes are actual tests, a Rust backend, and an ongoing campaign a
 | Game details, artwork controls, and contextual actions | Consensus ratings, score ranges, and automatic rating groups |
 | Compact covers, themes, keyboard and controller navigation | A dedicated Hidden Games view with duplicate grouping |
 | Big picture mode for the couch, with ambient menu music | Play Next queue, star ratings and a Stats page |
+| Store page with popular new and upcoming games | Steam, Epic, GOG, itch.io and gg.deals inside the app |
 
 ### Your sources, together
 
@@ -55,6 +56,7 @@ Connect accounts for owned libraries, scan supported local installations, or add
 
 ### Details worth opening
 
+- **Store.** Browse popular new and upcoming games by genre, or open the Steam, Epic, GOG, itch.io and gg.deals storefronts in the app. Sign-in cookies stay on your PC.
 - **Metadata and artwork.** Connect IGDB, SteamGridDB, or ScreenScraper if you want additional information and artwork. Native store covers take priority for PC games, and SteamGridDB can fill gaps. ScreenScraper can supply console metadata and box art for emulated games. Choose alternate covers or backgrounds per game.
 - **Useful links.** Open PCGamingWiki, HowLongToBeat, relevant store and community pages, and verified Nexus Mods entries from game details.
 - **Ratings.** See Steam, GOG, Metacritic, and itch.io user ratings alongside OpenCritic critic scores, when available. The consensus weights user ratings **60%** and critic scores **40%**. When only one category is available, it supplies the score. Sorting uses the precise score and stars display in half-star increments.
@@ -85,7 +87,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.12.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.12.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.13.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.0). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -135,11 +137,10 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 
 ## Recent changes
 
-- Big picture mode is rebuilt: its own game pages, library, search, stats and settings, made for a controller.
-- A redesigned Stats page.
-- The opening animation and cover shine work when Windows animation effects are off.
+- A new Store page with popular new and upcoming games by genre.
+- Steam, Epic, GOG, itch.io and gg.deals open inside the app, and sign-ins are remembered.
 
-Read the [v0.12.0 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.13.0 changelog](CHANGELOG.md) for the complete release notes.
 
 ## Contributors
 
