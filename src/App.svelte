@@ -10,6 +10,7 @@
     ManualMetadataScan,
   } from "./lib/metadata-scan";
   import { steamId } from "./lib/enrichment-identity";
+  import RomDropDialog from "./components/RomDropDialog.svelte";
   import EmulationHub from "./components/EmulationHub.svelte";
   import type { RomFolder } from "./lib/rom-folders";
   import SettingsRail from "./components/SettingsRail.svelte";
@@ -2293,6 +2294,14 @@
     page = "settings";
     window.history.replaceState({}, "");
   }
+  $effect(() => {
+    // Back from setting up an emulator: offer the dropped games again.
+    if (page !== "settings" && retryDrop.length) {
+      const again = retryDrop;
+      retryDrop = [];
+      if (page === "library") void offerDropped(again);
+    }
+  });
   function showSources() {
     page = "sources";
     selectedId = null;
@@ -3295,6 +3304,9 @@
             );
         },
       ),
+      listen<string[]>("files-dropped", ({ payload }) => {
+        if (filter === "emulated" && page === "library") void offerDropped(payload);
+      }),
       listen<string>("tray-play", ({ payload }) => {
         const game = gameIndex.get(payload);
         if (!game) return;
@@ -3465,6 +3477,50 @@
     await persistence;
     if (failedWrites.has("settings"))
       throw new Error("ROM folders could not be saved. Try again.");
+  }
+  let droppedRoms = $state<api.DroppedRom[]>([]);
+  let retryDrop: string[] = [];
+  function fileDrag(event: DragEvent) {
+    return (
+      filter === "emulated" &&
+      page === "library" &&
+      !modal &&
+      !demoMode &&
+      !event.dataTransfer?.types.includes(GAME_DRAG_TYPE) &&
+      !!event.dataTransfer?.types.includes("Files")
+    );
+  }
+  function romDragOver(event: DragEvent) {
+    if (!fileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer!.dropEffect = "copy";
+  }
+  function romDrop(event: DragEvent) {
+    if (!fileDrag(event)) return;
+    event.preventDefault();
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length && !api.sendDroppedFiles(files))
+      notify("Dropping files needs the desktop app.", true);
+  }
+  async function offerDropped(paths: string[]) {
+    if (demoMode || !paths.length) return;
+    try {
+      const found = await api.inspectDropped(paths);
+      if (!found.length) {
+        notify("Those files are not games an emulator can open.", true);
+        return;
+      }
+      page = "library";
+      droppedRoms = found;
+    } catch (e) {
+      notify(String(e), true);
+    }
+  }
+  function setupForDrop() {
+    retryDrop = droppedRoms.map((r) => r.path);
+    droppedRoms = [];
+    settingsTab = "emulation";
+    showSettings();
   }
   async function prepareEmulation() {
     if (demoMode)
@@ -3765,8 +3821,20 @@
   });
 </script>
 
+{#if droppedRoms.length}
+  <RomDropDialog
+    items={droppedRoms}
+    profiles={settings.emulators ?? []}
+    onimport={importRomBatch}
+    onsetup={setupForDrop}
+    onclose={() => (droppedRoms = [])}
+  />
+{/if}
+
 <svelte:window
   onmousedown={sideButton}
+  ondragover={romDragOver}
+  ondrop={romDrop}
   onmouseup={sideButton}
   ondragend={endGameDrag}
   onkeydown={keyboard}

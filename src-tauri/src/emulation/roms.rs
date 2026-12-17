@@ -332,6 +332,54 @@ pub struct Imported {
     games: Vec<Game>,
     failed: Vec<String>,
 }
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dropped {
+    pub path: String,
+    pub title: String,
+    /// Systems whose emulators accept this file type, best guesses first.
+    pub platforms: Vec<String>,
+    pub in_library: bool,
+}
+const SYSTEM_IDS: &[&str] = &["ps1", "ps2", "ps3", "ps4", "switch", "gamecube", "wiiu"];
+/// Names the files and folders a person dropped and guesses their systems from the file type.
+/// Reads only names, never file contents.
+#[tauri::command]
+pub fn inspect_dropped(paths: Vec<String>, state: State<'_, AppState>) -> Result<Vec<Dropped>, String> {
+    let db = state.db.lock().map_err(crate::err)?;
+    let known = known_paths(&db);
+    let mut ids: Vec<&str> = SYSTEM_IDS.to_vec();
+    ids.extend(super::MORE_SYSTEMS.iter().map(|s| s.0));
+    let mut out = vec![];
+    for raw in paths.into_iter().take(500) {
+        let path = PathBuf::from(&raw);
+        if !path.is_absolute() {
+            continue;
+        }
+        let stem = |p: &Path| p.file_stem().or(p.file_name()).and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let (title, platforms) = if path.is_dir() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let hits = ["ps3", "ps4", "wiiu"].into_iter().filter(|p| is_game_dir(p, &path)).map(String::from).collect();
+            (clean_title(&name), hits)
+        } else if path.is_file() {
+            let e = ext(&path);
+            if NOT_GAMES.contains(&e.as_str()) || e.is_empty() {
+                continue;
+            }
+            let mut hits: Vec<String> = ids.iter().filter(|id| extensions(id).contains(&e.as_str())).map(|s| s.to_string()).collect();
+            // Shared containers like zip fit nearly every console: leave the choice to the person.
+            if hits.len() > 6 {
+                hits.clear();
+            }
+            (clean_title(&stem(&path)), hits)
+        } else {
+            continue;
+        };
+        let in_library = known.contains(&raw.to_ascii_lowercase());
+        out.push(Dropped { path: raw, title, platforms, in_library });
+    }
+    Ok(out)
+}
 #[tauri::command]
 pub fn add_emulated_batch(
     picks: Vec<Pick>,

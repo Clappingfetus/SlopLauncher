@@ -69,6 +69,25 @@ export interface RomScan {
   items: RomFile[];
   truncated: boolean;
 }
+export interface DroppedRom {
+  path: string;
+  title: string;
+  platforms: ConsoleId[];
+  inLibrary: boolean;
+}
+export async function inspectDropped(paths: string[]): Promise<DroppedRom[]> {
+  if (!desktop) throw new Error("Drop ROMs in the desktop app.");
+  return invoke("inspect_dropped", { paths });
+}
+/** Hand dropped files to the desktop shell, which replies with their real paths. */
+export function sendDroppedFiles(files: File[]): boolean {
+  const webview = (window as unknown as {
+    chrome?: { webview?: { postMessageWithAdditionalObjects?: (m: string, o: unknown) => void } };
+  }).chrome?.webview;
+  if (!desktop || !webview?.postMessageWithAdditionalObjects) return false;
+  webview.postMessageWithAdditionalObjects("sloplauncher:file-drop", files);
+  return true;
+}
 export async function openEmulatorSite(kind: string): Promise<void> {
   if (!desktop) throw new Error("Open emulator sites in the desktop app.");
   await invoke("open_emulator_site", { kind });

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod filedrop;
 mod accounts;
 mod play_activity;
 mod cover_catalog;
@@ -1250,6 +1251,9 @@ fn main() {
         )
         .on_window_event(desktop::on_window_event)
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                filedrop::install(&window);
+            }
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db = db_open(&dir.join("library.sqlite3")).map_err(std::io::Error::other)?;
@@ -1319,6 +1323,7 @@ fn main() {
             emulation::roms::list_subfolders,
             emulation::roms::scan_rom_folder,
             emulation::roms::add_emulated_batch,
+            emulation::roms::inspect_dropped,
             launch_game,
             game_files::browse_game_files,
             uninstall::plan_uninstall,

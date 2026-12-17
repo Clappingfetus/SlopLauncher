@@ -3609,6 +3609,8 @@ dependencies = [
  "tauri-plugin-window-state",
  "tokio",
  "uuid",
+ "webview2-com",
+ "windows-core",
  "windows-sys 0.61.2",
  "winreg 0.55.0",
 ]

@@ -30,6 +30,8 @@ tokio = {version="1",features= ["sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
+webview2-com = "0.39"
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_Security_Cryptography", "Win32_System_Threading"] }
 
 [profile.release]
