@@ -12,12 +12,16 @@
     games,
     disabled = false,
     onprofiles,
+    picked = $bindable(""),
+    onnext,
   }: {
     profiles: EmulatorProfile[];
     folders: RomFolder[];
     games: Game[];
     disabled?: boolean;
     onprofiles: (profiles: EmulatorProfile[]) => Promise<void>;
+    picked?: string;
+    onnext?: () => void;
   } = $props();
   // One entry per RetroArch program; profiles for other systems share it.
   const installs = $derived(
@@ -31,7 +35,39 @@
     everything = $state(false),
     skip = $state<Record<string, boolean>>({}),
     saving = $state(false);
-  const install = $derived(installs.find((p) => p.executable.toLowerCase() === chosen) ?? installs[0]);
+  // A RetroArch the person pointed at before any profile exists.
+  let found = $state<string[]>([]),
+    looked = $state(false);
+  const install = $derived<{ executable: string; workingDir?: string } | undefined>(
+    installs.find((p) => p.executable.toLowerCase() === chosen) ??
+      installs[0] ??
+      (picked ? { executable: picked } : undefined),
+  );
+  async function detect() {
+    error = "";
+    try {
+      found = await api.detectRetroArch();
+    } catch (e) {
+      error = String(e);
+    }
+    looked = true;
+  }
+  async function start() {
+    if (found.length === 1) picked = found[0];
+    else if (!found.length) await browse();
+  }
+  async function browse() {
+    error = "";
+    try {
+      const path = await api.chooseExecutable();
+      if (path) picked = path;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  $effect(() => {
+    if (!installs.length && !picked && !looked && api.desktop) untrack(() => void detect());
+  });
   /** Systems the person actually has: games, ROM folders and other emulator profiles. */
   const mine = $derived.by(() => {
     const set = new Set<ConsoleId>();
@@ -44,7 +80,8 @@
     }
     return [...set].filter((id) => recommendedCores[id]);
   });
-  const wanted = $derived(everything ? (Object.keys(recommendedCores) as ConsoleId[]) : mine);
+  // With no games or folders yet, offer every system so a new setup is not empty.
+  const wanted = $derived(everything || !mine.length ? (Object.keys(recommendedCores) as ConsoleId[]) : mine);
   const report = $derived(scan ? analyzeCores(scan.cores, wanted) : undefined);
   const extra = $derived(scan ? otherCores(scan.cores) : []);
   const todo = $derived(
@@ -89,7 +126,31 @@
 
 <section class="ra" aria-label="RetroArch setup">
   {#if !install}
-    <p class="lead">Add a RetroArch profile first, then its cores can be set up here.</p>
+    <div class="hero">
+      <h2>Set up RetroArch</h2>
+      <p class="lead">
+        One click finds RetroArch on this PC, reads its cores and gets your systems
+        ready to play.
+      </p>
+      <button class="primary-button big" disabled={disabled || !looked} onclick={start}
+        >{looked ? "Set up RetroArch" : "Looking for RetroArch…"}</button
+      >
+      {#if found.length > 1}
+        <p class="hint">More than one RetroArch was found. Pick the one you use:</p>
+        <ul>
+          {#each found as path}
+            <li>
+              <span class="sys">{path}</span>
+              <button class="secondary-button" onclick={() => (picked = path)}>Use this one</button>
+            </li>
+          {/each}
+        </ul>
+      {:else if looked && !found.length}
+        <p class="hint">RetroArch wasn't found in the usual places. The button lets you choose retroarch.exe yourself.</p>
+      {/if}
+      <button class="text-button" onclick={() => api.openEmulatorSite("retroarch")}>Don't have RetroArch yet? Get it from retroarch.com</button>
+      {#if error}<p class="form-error" role="alert">{error}</p>{/if}
+    </div>
   {:else}
     <div class="head">
       <p class="lead">
@@ -97,6 +158,7 @@
         each system that has one, and tells you which cores to add for the rest.
       </p>
       <div class="pick">
+        {#if !installs.length}<button class="text-button" onclick={() => (picked = "")}>Change</button>{/if}
         {#if installs.length > 1}
           <select aria-label="RetroArch program" bind:value={chosen}>
             {#each installs as i}<option value={i.executable.toLowerCase()}>{i.executable}</option>{/each}
@@ -121,7 +183,7 @@
           <div class="card-head">
             <strong>Ready to set up</strong>
             <button class="primary-button" disabled={!todo.length || saving || disabled} onclick={setup}
-              >Set up {todo.length || ""} {todo.length === 1 ? "system" : "systems"}</button
+              >Finish setup · {todo.length} {todo.length === 1 ? "system" : "systems"}</button
             >
           </div>
           {#if report?.ready.length}
@@ -137,7 +199,8 @@
               {/each}
             </ul>
           {:else}<p class="hint">No installed core matches {everything ? "a system" : "your systems"} yet.</p>{/if}
-          {#if message}<p class="ok" role="status">{message}</p>{/if}
+          {#if message}<p class="ok" role="status">{message}</p>
+            {#if onnext}<button class="secondary-button" onclick={onnext}>Next: add your ROM folders</button>{/if}{/if}
         </div>
 
         <div class="card">
@@ -147,7 +210,9 @@
               ><ExternalLink size={13} />RetroArch site</button
             >
           </div>
-          {#if report?.missing.length}
+          {#if !mine.length && !everything}
+            <p class="hint">Once you add ROM folders or games, the cores your systems still need are suggested here.</p>
+          {:else if report?.missing.length}
             <p class="hint">
               In RetroArch open <em>Main Menu › Online Updater › Core Downloader</em>
               and install one of these, then scan again.
@@ -224,6 +289,25 @@
     font-size: 12px;
     color: var(--muted);
     margin-bottom: 14px;
+  }
+  .hero {
+    display: grid;
+    justify-items: start;
+    gap: 14px;
+    max-width: 560px;
+    padding: 28px 4px;
+  }
+  .hero h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 500;
+  }
+  .big {
+    padding: 14px 28px;
+    font-size: 14px;
+  }
+  .hero ul {
+    width: 100%;
   }
   .cols {
     display: grid;

@@ -30,22 +30,27 @@
       platform: RomFolder["platform"],
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;
   } = $props();
+  let advanced = $state(false);
+  const fresh = $derived(!advanced && !profiles.length && !folders.length);
   type Tab = "emulators" | "get" | "retroarch" | "folders" | "scan";
-  let tab = $state<Tab>("emulators");
-  const hasRetroArch = $derived(profiles.some((p) => p.kind === "retroarch"));
-  $effect(() => {
-    if (tab === "retroarch" && !hasRetroArch) tab = "emulators";
-  });
+  let tab = $state<Tab>("retroarch");
+  let picked = $state("");
   const tabs = $derived([
     ["emulators", "Emulators", profiles.length],
     ["get", "Get emulators", 0],
-    ...(hasRetroArch ? [["retroarch", "RetroArch", 0]] : []),
+    ["retroarch", "RetroArch", profiles.filter((p) => p.kind === "retroarch").length],
     ["folders", "ROM folders", folders.length],
     ["scan", "Scan", 0],
   ] as [Tab, string, number][]);
 </script>
 
 <div class="hub">
+  {#if fresh}
+    <RetroArchSetup {profiles} {folders} {games} {disabled} {onprofiles} bind:picked onnext={() => (tab = "folders")} />
+    <button class="text-button other" onclick={() => { advanced = true; tab = "emulators"; }}
+      >I use a different emulator</button
+    >
+  {:else}
   <div class="tabs" role="tablist" aria-label="Emulation sections">
     {#each tabs as [id, label, n]}
       <button
@@ -62,9 +67,9 @@
   <div hidden={tab !== "get"}>
     <EmulatorFinder {profiles} onsetup={() => (tab = "emulators")} />
   </div>
-  {#if hasRetroArch}<div hidden={tab !== "retroarch"}>
-    <RetroArchSetup {profiles} folders={folders} {games} {disabled} onprofiles={onprofiles} />
-  </div>{/if}
+  <div hidden={tab !== "retroarch"}>
+    <RetroArchSetup {profiles} {folders} {games} {disabled} {onprofiles} bind:picked onnext={() => (tab = "folders")} />
+  </div>
   <div hidden={tab !== "folders"}>
     <RomFolders
       {folders}
@@ -84,9 +89,14 @@
       ongetfolders={() => (tab = "folders")}
     />
   </div>
+{/if}
 </div>
 
 <style>
+  .other {
+    margin-top: 18px;
+    font-size: 12px;
+  }
   .tabs {
     display: flex;
     gap: 4px;

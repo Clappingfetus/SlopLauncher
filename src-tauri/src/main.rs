@@ -1326,6 +1326,8 @@ fn main() {
             emulation::roms::inspect_dropped,
             emulation::achievements::enable_emulator_achievements,
             emulation::retroarch::scan_retroarch_cores,
+            emulation::retroarch::detect_retroarch,
+            emulation::retroarch::detect_emulators,
             retroachievements::match_retroachievements,
             launch_game,
             game_files::browse_game_files,
