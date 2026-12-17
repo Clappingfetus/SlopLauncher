@@ -184,10 +184,10 @@ export const webPageAction = (
   action: "back" | "forward" | "reload" | "external" | "close",
 ) => webPage("web_page_action", { action });
 export const storeFeed = (
-  genre: string,
+  genres: string[],
   filter: StoreFilter,
   refresh: boolean,
-) => invoke<StoreFeed>("store_feed", { genre, ...filter, refresh });
+) => invoke<StoreFeed>("store_feed", { genres, ...filter, refresh });
 export const storeRecommendations = (
   appIds: number[],
   filter: StoreFilter,
@@ -196,9 +196,9 @@ export const storeRecommendations = (
   invoke<StoreGame[]>("store_recommendations", { appIds, ...filter, refresh });
 export const storeSearch = (
   term: string,
-  genre: string,
+  genres: string[],
   filter: StoreFilter,
-) => invoke<StoreGame[]>("store_search", { term, genre, ...filter });
+) => invoke<StoreGame[]>("store_search", { term, genres, ...filter });
 export async function checkInstallations(
   copies: { gameId: string; copyId: string }[],
 ): Promise<{ gameId: string; copy: Copy }[]> {

@@ -878,7 +878,7 @@
     window.history.replaceState({}, "");
   }
   // The chosen genre stays put while moving between pages.
-  let storeGenre = $state<Genre>("all");
+  let storeGenres = $state<Genre[]>(["all"]);
   let storeFilter = $state<StoreFilter>({ mode: "all", price: "all" });
   let storeQuery = $state("");
   let ownedInStore = $derived(ownedMatcher(page === "store" ? games : []));
@@ -4080,7 +4080,7 @@
       />
     {:else if page === "store" && !selected}
       <StorePage
-        bind:genre={storeGenre}
+        bind:genres={storeGenres}
         bind:query={storeQuery}
         bind:filter={storeFilter}
         played={playedForStore}

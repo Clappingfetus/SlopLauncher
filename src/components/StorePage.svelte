@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { RotateCw, Search, Tag } from "@lucide/svelte";
+  import { RotateCw, Search, Tag, X } from "@lucide/svelte";
+  import { slide } from "svelte/transition";
   import { sourceIcons } from "../lib/source-icons";
   import type { Source } from "../lib/types";
   import {
@@ -11,7 +12,8 @@
   } from "../lib/backend";
   import {
     dedupeStores,
-    genres,
+    genres as genreList,
+    MOST_GENRES,
     playerModes,
     prices,
     recentlyReleased,
@@ -26,7 +28,7 @@
   } from "../lib/store-feed";
 
   let {
-    genre = $bindable(),
+    genres = $bindable(),
     query = $bindable(),
     filter = $bindable(),
     played,
@@ -36,7 +38,8 @@
     preferred,
     onopen,
   }: {
-    genre: Genre;
+    /** One genre, or several picked with right-click; ["all"] when none. */
+    genres: Genre[];
     query: string;
     filter: StoreFilter;
     /** Recently played Steam IDs; empty until enough games have been played. */
@@ -57,7 +60,7 @@
   const PAGE = 30;
   let limits = $state<Record<string, number>>({});
 
-  async function load(value: Genre, within: StoreFilter, refresh = false) {
+  async function load(value: Genre[], within: StoreFilter, refresh = false) {
     const current = ++request;
     loading = true;
     error = "";
@@ -77,7 +80,7 @@
     }
   }
   $effect(() => {
-    const value = genre;
+    const value = [...genres];
     const within = filter;
     feed = null;
     limits = {};
@@ -91,6 +94,27 @@
       showOwned ? games : games.filter((game) => !owned(game)),
       preferred,
     );
+
+  let picked = $derived(genres.filter((id) => id !== "all"));
+  let tooMany = $state(false);
+  // Right-click adds a genre to the ones chosen, or takes it away again.
+  function toggle(id: Genre) {
+    tooMany = false;
+    if (id === "all") {
+      genres = ["all"];
+      return;
+    }
+    if (picked.includes(id)) {
+      const rest = picked.filter((other) => other !== id);
+      genres = rest.length ? rest : ["all"];
+    } else if (picked.length >= MOST_GENRES) {
+      tooMany = true;
+    } else {
+      genres = [...picked, id];
+    }
+  }
+  const genreNames = (ids: Genre[]) =>
+    ids.map((id) => genreList.find(([other]) => other === id)?.[1] ?? id);
 
   // Fetching a list takes a while, since the stores must not be asked too fast.
   let building = $state<{ done: number; total: number } | null>(null);
@@ -142,7 +166,7 @@
   let retries = $state(0);
   $effect(() => {
     const value = term;
-    const within = genre;
+    const within = [...genres];
     const matching = filter;
     retries;
     const current = ++searchRequest;
@@ -181,7 +205,7 @@
       : feed
       ? [
           // Recommendations draw on every genre, so they sit with "All".
-          ...(played && genre === "all"
+          ...(played && genres.length === 1 && genres[0] === "all"
             ? [
                 {
                   title: "Recommended",
@@ -228,25 +252,6 @@
 </script>
 
 <main class="store-page" aria-labelledby="store-title">
-  {#if building}<div class="store-building" role="status">
-      <span class="building-label"
-        >Building your storefront<span class="count"
-          >{building.done} of {building.total}</span
-        ></span
-      >
-      <span
-        class="building-track"
-        role="progressbar"
-        aria-label="Building your storefront"
-        aria-valuemin="0"
-        aria-valuemax={building.total}
-        aria-valuenow={building.done}
-        ><span
-          class="building-fill"
-          style:width="{Math.max(6, (building.done / Math.max(building.total, 1)) * 100)}%"
-        ></span></span
-      >
-    </div>{/if}
   <div class="store-fronts" role="group" aria-label="Browse a storefront">
     {#each storefronts as store (store.id)}<button
         data-store={store.id}
@@ -261,51 +266,109 @@
         <span>{store.name}</span>
       </button>{/each}
   </div>
+  {#if building}
+    {@const percent = Math.round((building.done / Math.max(building.total, 1)) * 100)}
+    <div class="store-building" role="status" transition:slide={{ duration: 240 }}>
+      <div class="building-head">
+        <span class="building-bars" aria-hidden="true"
+          ><i></i><i></i><i></i><i></i></span
+        >
+        <span class="building-title">Building your storefront</span>
+        <span class="building-step"
+          >{building.done} of {building.total}<b>{percent}%</b></span
+        >
+      </div>
+      <div
+        class="building-track"
+        role="progressbar"
+        aria-label="Building your storefront"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={percent}
+      >
+        <span class="building-fill" style:width="{Math.max(4, percent)}%"
+          ><span class="building-spark"></span></span
+        >
+      </div>
+      <p class="building-note">
+        Asking each store politely, one list at a time. Once built, this genre
+        opens instantly next time.
+      </p>
+    </div>
+  {/if}
   <div class="page-eyebrow">DISCOVER</div>
   <h1 id="store-title">Store</h1>
-  <div class="store-search">
-    <Search size={15} />
-    <input
-      type="search"
-      bind:value={query}
-      maxlength="80"
-      placeholder="Search Steam and GOG games"
-      aria-label="Search Steam and GOG games"
-      onkeydown={(event) => {
-        if (event.key === "Escape" && query) {
-          event.stopPropagation();
-          query = "";
-        }
-      }}
-    />
+  <div class="store-searchrow">
+    <div class="store-search">
+      <Search size={15} />
+      <input
+        type="search"
+        bind:value={query}
+        maxlength="80"
+        placeholder="Search Steam and GOG games"
+        aria-label="Search Steam and GOG games"
+        onkeydown={(event) => {
+          if (event.key === "Escape" && query) {
+            event.stopPropagation();
+            query = "";
+          }
+        }}
+      />
+    </div>
+    <span class="store-hint" id="genre-hint"
+      >Right-click (or Ctrl-click) genres to pick several. Games that match the
+      most of them are listed first.</span
+    >
   </div>
   <div class="store-toolbar">
     <div class="genres" role="group" aria-label="Genre">
-      {#each genres as [id, label] (id)}<button
-          class:active={genre === id}
-          aria-pressed={genre === id}
-          onclick={() => (genre = id)}>{label}</button
+      {#each genreList as [id, label] (id)}<button
+          class:active={genres.includes(id)}
+          aria-pressed={genres.includes(id)}
+          aria-describedby="genre-hint"
+          onclick={(event) =>
+            event.ctrlKey || event.shiftKey || event.metaKey
+              ? toggle(id)
+              : (genres = [id])}
+          oncontextmenu={(event) => {
+            event.preventDefault();
+            toggle(id);
+          }}>{label}</button
         >{/each}
     </div>
-    {#if desktop}<button
+    {#if desktop}<div class="store-tools">{#if picked.length}<button
+          class="text-button clear-genres"
+          onclick={() => (genres = ["all"])}
+          ><X size={13} />Clear selections{picked.length > 1
+            ? ` (${picked.length})`
+            : ""}</button
+        >{/if}<button
         class="icon-button"
         aria-label="Refresh store lists"
         title="Refresh store lists"
         disabled={loading}
         onclick={() => {
-          void load(genre, filter, true);
+          void load(genres, filter, true);
           if (played) void recommend(played, true);
         }}
         ><RotateCw size={15} class={loading ? "spin" : ""} /></button
-      >{/if}
+      ></div>{/if}
   </div>
+
+  {#if picked.length > 1}<p class="store-note genre-note">
+      Showing {genreNames(picked).join(" + ")}. Games that match more of these
+      genres are listed first.
+    </p>{/if}
+  {#if tooMany}<p class="store-note" role="alert">
+      You can pick up to {MOST_GENRES} genres at once.
+    </p>{/if}
 
   {#if !desktop}
     <p class="store-note">Open the desktop app to see what is new on Steam.</p>
   {:else if error || feed?.warning}
     <p class="store-note" role="alert">
       {feed ? `Showing the last saved list. ${feed.warning ?? error}` : error}
-      <button class="text-button" onclick={() => load(genre, filter, true)}
+      <button class="text-button" onclick={() => load(genres, filter, true)}
         >Try again</button
       >
     </p>
@@ -429,50 +492,201 @@
     padding-bottom: 36px;
   }
   .store-building {
-    position: sticky;
-    top: 0;
-    z-index: 3;
+    --steam: #2a75bb;
+    --gog: #8e44c9;
+    --epic: #8a8a94;
+    --itch: #fa5c5c;
+    --deals: #16a8c7;
+    width: 100%;
+    max-width: 928px;
+    margin: 0 auto 18px;
+    padding: 12px 16px 10px;
+    border: 1px solid color-mix(in srgb, var(--gog) 45%, transparent);
+    border-radius: 12px;
+    background:
+      linear-gradient(
+        120deg,
+        color-mix(in srgb, var(--steam) 16%, var(--surface)),
+        color-mix(in srgb, var(--gog) 16%, var(--surface)) 55%,
+        color-mix(in srgb, var(--deals) 14%, var(--surface))
+      );
+    box-shadow: 0 6px 24px color-mix(in srgb, var(--gog) 22%, transparent);
+    overflow: hidden;
+  }
+  .building-head {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 7px 0;
-    margin-bottom: 8px;
-    background: var(--bg, #0f1115);
+    gap: 10px;
+    margin-bottom: 9px;
+    font-size: 13px;
+  }
+  .building-title {
+    flex: 1;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .building-step {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
     font-size: 12px;
     color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
-  .building-label {
+  .building-step b {
+    min-width: 3ch;
+    text-align: right;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .building-bars {
     display: flex;
-    gap: 8px;
-    white-space: nowrap;
+    align-items: flex-end;
+    gap: 2px;
+    height: 16px;
+  }
+  .building-bars i {
+    width: 3px;
+    height: 60%;
+    border-radius: 2px;
+    background: var(--deals);
+  }
+  .building-bars i:nth-child(2) {
+    background: var(--steam);
+  }
+  .building-bars i:nth-child(3) {
+    background: var(--gog);
+  }
+  .building-bars i:nth-child(4) {
+    background: var(--itch);
   }
   .building-track {
-    flex: 1;
-    height: 4px;
-    border-radius: 2px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    position: relative;
+    height: 12px;
+    border-radius: 6px;
+    background: #0007;
+    box-shadow: inset 0 1px 3px #000a;
   }
   .building-fill {
+    position: relative;
     display: block;
     height: 100%;
-    border-radius: 2px;
-    background: var(--accent);
-    transition: width 0.5s ease;
-  }
-  :global(html.motion) .building-fill {
+    border-radius: 6px;
     background: linear-gradient(
       90deg,
-      var(--accent),
-      color-mix(in srgb, var(--accent) 45%, white),
-      var(--accent)
+      var(--steam),
+      var(--gog) 35%,
+      var(--itch) 68%,
+      var(--deals)
     );
-    background-size: 200% 100%;
-    animation: building-shine 1.6s linear infinite;
+    background-size: 100% 100%;
+    transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--gog) 70%, transparent);
   }
-  @keyframes building-shine {
+  .building-spark {
+    position: absolute;
+    right: -5px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    margin-top: -7px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff, #fff0 70%);
+  }
+  .building-note {
+    margin: 8px 0 0;
+    font-size: 11px;
+    color: var(--faint);
+  }
+  :global(html.motion) .store-building {
+    animation: building-glow 2.4s ease-in-out infinite;
+  }
+  :global(html.motion) .building-bars i {
+    animation: building-eq 0.9s ease-in-out infinite;
+  }
+  :global(html.motion) .building-bars i:nth-child(2) {
+    animation-delay: -0.3s;
+  }
+  :global(html.motion) .building-bars i:nth-child(3) {
+    animation-delay: -0.6s;
+  }
+  :global(html.motion) .building-bars i:nth-child(4) {
+    animation-delay: -0.15s;
+  }
+  :global(html.motion) .building-title {
+    background: linear-gradient(
+      90deg,
+      var(--text) 30%,
+      color-mix(in srgb, var(--deals) 70%, white) 50%,
+      var(--text) 70%
+    );
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: building-text 2.2s linear infinite;
+  }
+  :global(html.motion) .building-fill::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: repeating-linear-gradient(
+      -45deg,
+      #fff3 0 8px,
+      #fff0 8px 16px
+    );
+    background-size: 22.6px 22.6px;
+    animation: building-stripes 0.8s linear infinite;
+  }
+  :global(html.motion) .building-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(100deg, #fff0 30%, #fff6 50%, #fff0 70%);
+    background-size: 220% 100%;
+    animation: building-sweep 1.8s ease-in-out infinite;
+  }
+  :global(html.motion) .building-spark {
+    animation: building-pulse 0.9s ease-in-out infinite;
+  }
+  @keyframes building-eq {
+    0%,
+    100% {
+      height: 25%;
+    }
+    50% {
+      height: 100%;
+    }
+  }
+  @keyframes building-text {
     to {
-      background-position: -200% 0;
+      background-position: -250% 0;
+    }
+  }
+  @keyframes building-stripes {
+    to {
+      background-position: 22.6px 0;
+    }
+  }
+  @keyframes building-sweep {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -120% 0;
+    }
+  }
+  @keyframes building-pulse {
+    50% {
+      transform: scale(1.7);
+      opacity: 0.6;
+    }
+  }
+  @keyframes building-glow {
+    50% {
+      box-shadow: 0 6px 34px color-mix(in srgb, var(--deals) 38%, transparent);
     }
   }
   .store-toolbar {
@@ -568,6 +782,36 @@
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--text);
+  }
+  .store-searchrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin-top: 12px;
+  }
+  .store-searchrow .store-search {
+    flex: 0 1 440px;
+    margin-top: 0;
+  }
+  .store-hint {
+    flex: 1 1 240px;
+    max-width: 420px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--faint);
+  }
+  .store-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+  }
+  .clear-genres {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
   }
   .store-search {
     display: flex;

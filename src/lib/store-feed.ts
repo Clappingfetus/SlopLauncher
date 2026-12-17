@@ -108,6 +108,8 @@ export const genres = [
   ["walkingsim", "Walking Simulator"],
   ["zombies", "Zombies"],
 ] as const;
+/** The most genres that can be searched together. */
+export const MOST_GENRES = 5;
 export type Genre = (typeof genres)[number][0];
 
 const titleKey = (title: string) =>
@@ -193,6 +195,9 @@ export const prices = [
   ["all", "Any price"],
   ["free", "Free"],
   ["paid", "Paid"],
+  ["under5", "Under $5"],
+  ["under10", "Under $10"],
+  ["under20", "Under $20"],
 ] as const;
 export interface StoreFilter {
   mode: (typeof playerModes)[number][0];

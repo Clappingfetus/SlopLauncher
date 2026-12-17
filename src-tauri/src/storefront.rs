@@ -259,6 +259,10 @@ fn filters(mode: &str, price: &str) -> Option<Vec<List<'static>>> {
         "all" => {}
         "free" => query.push(("maxprice", "free")),
         "paid" => query.push(("hidef2p", "1")),
+        // Steam's limit is in whole dollars, and leaves out the free games.
+        "under5" => query.push(("maxprice", "5")),
+        "under10" => query.push(("maxprice", "10")),
+        "under20" => query.push(("maxprice", "20")),
         _ => return None,
     }
     Some(query)
@@ -267,11 +271,10 @@ fn filters(mode: &str, price: &str) -> Option<Vec<List<'static>>> {
 async fn search(
     state: &AppState,
     list: List<'_>,
-    tag: Option<u32>,
+    tag: Option<&str>,
     filters: &[List<'static>],
     start: u32,
 ) -> Result<Vec<StoreGame>, String> {
-    let tag = tag.map(|t| t.to_string());
     let start = start.to_string();
     let mut query = vec![
         list,
@@ -282,7 +285,7 @@ async fn search(
         ("cc", "us"),
         ("l", "english"),
     ];
-    if let Some(tag) = &tag {
+    if let Some(tag) = tag {
         query.push(("tags", tag));
     }
     query.extend_from_slice(filters);
@@ -315,7 +318,9 @@ async fn search(
     let games = parse(body["results_html"].as_str().unwrap_or_default());
     // Nothing matching a search or a filter is an ordinary answer; an empty
     // unfiltered chart is not.
-    if games.is_empty() && list.0 != "term" && filters.is_empty() {
+    // Games with every one of several tags may well be none.
+    let narrow = tag.is_some_and(|t| t.contains(','));
+    if games.is_empty() && list.0 != "term" && filters.is_empty() && !narrow {
         return Err("Steam returned no games for this list.".into());
     }
     Ok(games)
@@ -326,7 +331,7 @@ async fn search(
 async fn gather(
     state: &AppState,
     lists: &[(List<'_>, u32)],
-    tag: Option<u32>,
+    tag: Option<&str>,
     filters: &[List<'static>],
 ) -> Result<Vec<StoreGame>, String> {
     let mut games = Vec::new();
@@ -484,20 +489,21 @@ async fn add_art(
     failure.map_or(Ok(()), Err)
 }
 
-/// The lists for one genre and filter. A saved copy is returned at once, marked
-/// stale when due; the page then asks again with `refresh`.
-#[tauri::command]
-pub async fn store_feed(
-    genre: String,
-    mode: String,
-    price: String,
+/// The lists for one genre, or for one set of tags a game must all have, and
+/// one filter. `with_others` leaves GOG and Epic in.
+async fn build_feed(
+    app: &AppHandle,
+    genre: &str,
+    tags: Option<String>,
+    with_others: bool,
+    mode: &str,
+    price: &str,
     refresh: bool,
-    app: AppHandle,
 ) -> Result<StoreFeed, String> {
-    let tag = tag(&genre).ok_or("Unknown genre")?;
-    let filters = filters(&mode, &price).ok_or("Unknown filter")?;
+    let tag = tags.as_deref();
+    let filters = filters(mode, price).ok_or("Unknown filter")?;
     let state = app.state::<AppState>();
-    let dir = cache_dir(&app)?;
+    let dir = cache_dir(app)?;
     let path = dir.join(format!("feed-{genre}-{mode}-{price}.json"));
     let cached: Option<StoreFeed> = read(&path);
     let now = now();
@@ -517,9 +523,9 @@ pub async fn store_feed(
         }
     }
     // Epic only lists free games, and for no genre in particular.
-    let epic = genre == "all" && mode == "all" && price != "paid";
-    let gog = others::gog_filters(&genre, &mode, &price).is_some();
-    progress_begin(&app, 10 + if gog { 5 } else { 0 } + u32::from(epic));
+    let epic = with_others && genre == "all" && mode == "all" && matches!(price, "all" | "free");
+    let gog = with_others && others::gog_filters(genre, mode, price).is_some();
+    progress_begin(app, 10 + if gog { 5 } else { 0 } + u32::from(epic));
     let _bar = Building;
     // Two pages of each, so that every view has plenty once owned games and
     // older releases are left out. New releases also reads the newest ones.
@@ -532,7 +538,13 @@ pub async fn store_feed(
         gather(&state, &new_lists, tag, &filters),
         gather(&state, &reviewed, tag, &filters),
         gather(&state, &wished, tag, &filters),
-        others::gog_lists(&state, &genre, &mode, &price),
+        async {
+            if gog {
+                others::gog_lists(&state, genre, mode, price).await
+            } else {
+                Default::default()
+            }
+        },
         async {
             if epic {
                 others::epic_free(&state).await
@@ -588,6 +600,105 @@ pub async fn store_feed(
         }
         (Err(error), None) => Err(error),
     }
+}
+
+const MOST_GENRES: usize = 5;
+
+/// The chosen genres, checked, in a fixed order, and never empty.
+fn pick(genres: &[String]) -> Result<Vec<String>, String> {
+    let mut picked: Vec<String> = Vec::new();
+    for genre in genres {
+        tag(genre).ok_or("Unknown genre")?;
+        if genre != "all" && !picked.contains(genre) {
+            picked.push(genre.clone());
+        }
+    }
+    if picked.len() > MOST_GENRES {
+        return Err(format!("Pick up to {MOST_GENRES} genres."));
+    }
+    picked.sort_unstable();
+    if picked.is_empty() {
+        picked.push("all".into());
+    }
+    Ok(picked)
+}
+
+/// Games from any of the lists, those found by the most of them first, then by
+/// how high they ranked. A game on a list has that list's tag; one on `all`
+/// has every chosen tag.
+fn merge_lists(lists: Vec<Vec<StoreGame>>, all: Vec<StoreGame>, chosen: usize) -> Vec<StoreGame> {
+    let mut places: HashMap<(String, u32), usize> = HashMap::new();
+    let mut found: Vec<(StoreGame, usize, usize)> = Vec::new();
+    let mut add = |game: StoreGame, rank: usize, every: bool| {
+        let key = (game.source.clone(), game.app_id);
+        match places.get(&key) {
+            Some(&at) => {
+                let entry = &mut found[at];
+                entry.1 = if every { chosen } else { entry.1 + 1 };
+                entry.2 = entry.2.min(rank);
+            }
+            None => {
+                places.insert(key, found.len());
+                found.push((game, if every { chosen } else { 1 }, rank));
+            }
+        }
+    };
+    for list in lists {
+        for (rank, game) in list.into_iter().enumerate() {
+            add(game, rank, false);
+        }
+    }
+    for (rank, game) in all.into_iter().enumerate() {
+        add(game, rank, true);
+    }
+    // Stable, so equal scores and ranks keep the order they were found in.
+    found.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)));
+    found.into_iter().map(|(game, _, _)| game).collect()
+}
+
+/// The lists for the chosen genres and filter. A saved copy is returned at once,
+/// marked stale when due; the page then asks again with `refresh`. With several
+/// genres, each one's lists are merged, best matches first.
+#[tauri::command]
+pub async fn store_feed(
+    genres: Vec<String>,
+    mode: String,
+    price: String,
+    refresh: bool,
+    app: AppHandle,
+) -> Result<StoreFeed, String> {
+    let genres = pick(&genres)?;
+    let tag_of = |genre: &str| tag(genre).flatten().map(|t| t.to_string());
+    if let [genre] = genres.as_slice() {
+        return build_feed(&app, genre, tag_of(genre), true, &mode, &price, refresh).await;
+    }
+    let mut feeds = Vec::new();
+    for genre in &genres {
+        feeds.push(build_feed(&app, genre, tag_of(genre), true, &mode, &price, refresh).await?);
+    }
+    // Games with every chosen tag, however far down their own genre they are.
+    let every = genres.iter().filter_map(|g| tag_of(g)).collect::<Vec<_>>().join(",");
+    let label = format!("x-{}", genres.join("+"));
+    let both = build_feed(&app, &label, Some(every), false, &mode, &price, refresh)
+        .await
+        .ok();
+    let total = genres.len();
+    let section = |pick: fn(&StoreFeed) -> &Vec<StoreGame>| {
+        merge_lists(
+            feeds.iter().map(|feed| pick(feed).clone()).collect(),
+            both.as_ref().map(|feed| pick(feed).clone()).unwrap_or_default(),
+            total,
+        )
+    };
+    Ok(StoreFeed {
+        fetched_at: feeds.iter().map(|f| f.fetched_at).min().unwrap_or_default(),
+        trending: section(|f| &f.trending),
+        released: section(|f| &f.released),
+        rated: section(|f| &f.rated),
+        upcoming: section(|f| &f.upcoming),
+        stale: feeds.iter().any(|f| f.stale),
+        warning: feeds.iter().find_map(|f| f.warning.clone()),
+    })
 }
 
 /// Tags so common that sharing them says nothing about two games being alike:
@@ -714,7 +825,8 @@ pub async fn store_recommendations(
             lists.push((BEST_REVIEWED, 1));
         }
         for list in lists {
-            match gather(&state, &[list], Some(tag), &filters).await {
+            let tag = tag.to_string();
+            match gather(&state, &[list], Some(&tag), &filters).await {
                 Ok(found) => candidates.extend(found.into_iter().filter(|g| seen.insert(g.app_id))),
                 Err(error) => failure = Some(error),
             }
@@ -738,12 +850,12 @@ pub async fn store_recommendations(
 #[tauri::command]
 pub async fn store_search(
     term: String,
-    genre: String,
+    genres: Vec<String>,
     mode: String,
     price: String,
     app: AppHandle,
 ) -> Result<Vec<StoreGame>, String> {
-    let tag = tag(&genre).ok_or("Unknown genre")?;
+    let genres = pick(&genres)?;
     let filters = filters(&mode, &price).ok_or("Unknown filter")?;
     let term = term.trim().to_lowercase();
     if term.is_empty() || term.chars().count() > 80 {
@@ -751,7 +863,7 @@ pub async fn store_search(
     }
     let state = app.state::<AppState>();
     let dir = cache_dir(&app)?;
-    let key = format!("{genre}|{mode}|{price}|{term}");
+    let key = format!("{}|{mode}|{price}|{term}", genres.join("+"));
     let hash = Sha256::digest(key.as_bytes());
     let name: String = hash.iter().take(12).map(|b| format!("{b:02x}")).collect();
     let path = dir.join(format!("search-{name}.json"));
@@ -761,16 +873,30 @@ pub async fn store_search(
             return Ok(cached.games.clone());
         }
     }
-    let (steam_games, gog_games) = futures_util::join!(
-        search(&state, ("term", &term), tag, &filters, 0),
-        others::gog_search(&state, &term, &genre, &mode, &price),
-    );
-    let mut games = match steam_games {
-        Ok(games) => others::interleave(games, gog_games, 3),
-        Err(error) => return cached.map(|c| c.games).ok_or(error),
+    let mut found = Vec::new();
+    let mut failure = None;
+    for genre in &genres {
+        let tag = tag(genre).flatten().map(|t| t.to_string());
+        let (steam_games, gog_games) = futures_util::join!(
+            search(&state, ("term", &term), tag.as_deref(), &filters, 0),
+            others::gog_search(&state, &term, genre, &mode, &price),
+        );
+        match steam_games {
+            Ok(games) => found.push(others::interleave(games, gog_games, 3)),
+            Err(error) => failure = Some(error),
+        }
+    }
+    if found.is_empty() {
+        return cached.map(|c| c.games).ok_or(failure.unwrap_or_default());
+    }
+    let count = found.len();
+    let mut games = if count == 1 {
+        found.remove(0)
+    } else {
+        merge_lists(found, Vec::new(), count)
     };
     // Results are still useful without portrait art, but are not saved.
-    if add_art(&state, &dir, &mut [&mut games]).await.is_ok() {
+    if add_art(&state, &dir, &mut [&mut games]).await.is_ok() && failure.is_none() {
         write(&path, &Saved { key, fetched_at: now(), games: games.clone() });
         prune_searches(&dir);
     }
@@ -834,6 +960,7 @@ mod tests {
         assert_eq!(filters("all", "all"), Some(vec![]));
         assert_eq!(filters("single", "free"), Some(vec![("category2", "2"), ("maxprice", "free")]));
         assert_eq!(filters("mmo", "paid"), Some(vec![("category2", "20"), ("hidef2p", "1")]));
+        assert_eq!(filters("all", "under10"), Some(vec![("maxprice", "10")]));
         assert_eq!(filters("../x", "all"), None);
     }
 
@@ -850,6 +977,39 @@ mod tests {
         for id in ids {
             assert!(tag(id).is_some(), "{id} has no Steam tag");
         }
+    }
+
+    #[test]
+    fn games_matching_more_of_the_chosen_genres_come_first() {
+        let game = |id: u32| StoreGame {
+            app_id: id,
+            title: format!("G{id}"),
+            released: String::new(),
+            price: None,
+            image: String::new(),
+            cover: None,
+            source: "steam".into(),
+            url: None,
+            tags: Vec::new(),
+        };
+        let ids = |games: Vec<StoreGame>| games.iter().map(|g| g.app_id).collect::<Vec<_>>();
+        // 3 tops both lists; 5 is found in both, 9 has every tag but ranks low.
+        let first = vec![game(1), game(2), game(5)];
+        let second = vec![game(3), game(4), game(5)];
+        assert_eq!(ids(merge_lists(vec![first.clone(), second.clone()], vec![], 2)), [5, 1, 3, 2, 4]);
+        assert_eq!(
+            ids(merge_lists(vec![first, second], vec![game(9), game(5)], 2)),
+            [9, 5, 1, 3, 2, 4]
+        );
+    }
+
+    #[test]
+    fn chosen_genres_are_checked_ordered_and_limited() {
+        let list = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(pick(&list(&[])).unwrap(), ["all"]);
+        assert_eq!(pick(&list(&["rpg", "all", "action", "rpg"])).unwrap(), ["action", "rpg"]);
+        assert!(pick(&list(&["rpg", "../x"])).is_err());
+        assert!(pick(&list(&["rpg", "action", "indie", "puzzle", "racing", "sports"])).is_err());
     }
 
     #[test]

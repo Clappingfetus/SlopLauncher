@@ -169,6 +169,9 @@ pub(super) fn gog_filters(
         "all" => {}
         "free" => query.push(("price", "between:0,0".into())),
         "paid" => query.push(("price", "between:0.01,1000".into())),
+        "under5" => query.push(("price", "between:0.01,5".into())),
+        "under10" => query.push(("price", "between:0.01,10".into())),
+        "under20" => query.push(("price", "between:0.01,20".into())),
         _ => return None,
     }
     Some(query)
@@ -200,6 +203,7 @@ async fn gog_request(
     Ok(gog_products(&body?))
 }
 
+#[derive(Default)]
 pub(super) struct Lists {
     pub trending: Vec<StoreGame>,
     pub released: Vec<StoreGame>,
@@ -221,12 +225,7 @@ fn civil_year(ms: u64) -> u64 {
 
 /// GOG's lists for one genre and filter; each one that fails is left empty.
 pub(super) async fn gog_lists(state: &AppState, genre: &str, mode: &str, price: &str) -> Lists {
-    let mut lists = Lists {
-        trending: Vec::new(),
-        released: Vec::new(),
-        rated: Vec::new(),
-        upcoming: Vec::new(),
-    };
+    let mut lists = Lists::default();
     let Some(filters) = gog_filters(genre, mode, price) else {
         return lists;
     };
@@ -481,6 +480,10 @@ mod tests {
         assert_eq!(
             gog_filters("horror", "all", "all"),
             Some(vec![("tags", "in:horror".into())])
+        );
+        assert_eq!(
+            gog_filters("all", "all", "under20"),
+            Some(vec![("price", "between:0.01,20".into())])
         );
         assert_eq!(gog_filters("idler", "all", "all"), None);
         assert_eq!(gog_filters("all", "mmo", "all"), None);
