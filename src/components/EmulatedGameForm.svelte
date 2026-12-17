@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { FolderOpen, File, Settings2 } from "@lucide/svelte";
   import {
+    profileServes,
     consoles,
     type EmulatorProfile,
     type EmulatedGameInput,
@@ -36,7 +37,8 @@
     platform = $state<ConsoleId>(start.platform),
     busy = $state(false),
     error = $state("");
-  let available = $derived(profiles.filter((p) => p.platform === platform));
+  let available = $derived(profiles.filter((p) => profileServes(p, platform)));
+  let chosenProfile = $derived(profiles.find((p) => p.id === profileId));
   let pickerRequest = 0;
   async function choose(event: MouseEvent, folder = false) {
     if (busy) return;
@@ -54,7 +56,7 @@
     try {
       const result = await (folder
         ? api.chooseLibraryFolder()
-        : api.chooseEmulatedFile(requestedPlatform));
+        : api.chooseEmulatedFile(requestedPlatform, chosenProfile?.extensions));
       if (result && isCurrentPicker()) {
         gamePath = result;
         if (!title && !folder && !/eboot\./i.test(result))
@@ -73,7 +75,7 @@
     if (busy) return;
     pickerRequest++;
     const form = event.currentTarget as HTMLFormElement;
-    const input = { title: title.trim(), profileId, gamePath };
+    const input = { title: title.trim(), profileId, gamePath, platform };
     const isCurrentDraft = () =>
       form.isConnected &&
       title.trim() === input.title &&
@@ -108,7 +110,7 @@
       aria-label="Game console"
       bind:value={platform}
       onchange={() =>
-        (profileId = profiles.find((p) => p.platform === platform)?.id ?? "")}
+        (profileId = profiles.find((p) => profileServes(p, platform))?.id ?? "")}
       >{#each consoles as console}<option value={console.id}
           >{console.name}</option
         >{/each}</select

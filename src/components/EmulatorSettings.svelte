@@ -31,12 +31,16 @@
     executable = $state(""),
     core = $state(""),
     args = $state(""),
+    alsoRuns = $state<ConsoleId[]>([]),
+    fileTypes = $state(""),
+    workingDir = $state(""),
     error = $state(""),
     busy = $state(false);
-  const pickerRequest = { executable: 0, core: 0 };
+  const pickerRequest = { executable: 0, core: 0, folder: 0 };
   function invalidatePickers() {
     pickerRequest.executable++;
     pickerRequest.core++;
+    pickerRequest.folder++;
   }
   const profileUsage = $derived.by(() => {
     const counts = new Map<string, number>();
@@ -62,12 +66,19 @@
     executable = profile?.executable ?? "";
     core = profile?.corePath ?? "";
     args = (profile?.arguments ?? emulatorPresets[0].args).join("\n");
+    alsoRuns = [...(profile?.extraPlatforms ?? [])];
+    fileTypes = (profile?.extensions ?? []).join(", ");
+    workingDir = profile?.workingDir ?? "";
     error = "";
     editing = true;
   }
   function preset(next: EmulatorKind) {
     invalidatePickers();
     kind = next;
+    if (next !== "custom") {
+      alsoRuns = [];
+      fileTypes = "";
+    }
     args = emulatorPresets.find((p) => p.id === kind)!.args.join("\n");
   }
   async function choose(event: MouseEvent, field: keyof typeof pickerRequest) {
@@ -83,9 +94,12 @@
     try {
       const result = await (field === "core"
         ? api.chooseEmulatorCore()
-        : api.chooseExecutable());
+        : field === "folder"
+          ? api.chooseLibraryFolder()
+          : api.chooseExecutable());
       if (result && isCurrent()) {
         if (field === "core") core = result;
+        else if (field === "folder") workingDir = result;
         else executable = result;
       }
     } catch (e) {
@@ -111,6 +125,16 @@
           .split(/\r?\n/)
           .map((a) => a.trim())
           .filter(Boolean),
+        extraPlatforms:
+          kind === "custom" ? alsoRuns.filter((c) => c !== platform) : undefined,
+        extensions:
+          kind === "custom"
+            ? fileTypes
+                .split(/[\s,;]+/)
+                .map((e) => e.replace(/^\*?\./, "").toLowerCase())
+                .filter(Boolean)
+            : undefined,
+        workingDir: workingDir.trim() || undefined,
       };
       await api.validateEmulatorProfile(profile);
       if (!form.isConnected || disabled) return;
@@ -260,8 +284,39 @@
             Select an installed core for this console. RetroArch compatibility
             depends on that core.
           </p>{/if}
+        {#if kind === "custom"}
+          <fieldset class="also-runs">
+            <legend>Also runs games for</legend>
+            {#each consoleGroups() as group}
+              {#each group.items.filter((c) => c.id !== platform) as console}
+                <label class="check-chip"
+                  ><input
+                    type="checkbox"
+                    value={console.id}
+                    bind:group={alsoRuns}
+                  />{console.name}</label
+                >
+              {/each}
+            {/each}
+          </fieldset>
+          <p class="field-hint">
+            Tick every other console this emulator can play. When you add a
+            game, you pick which console it belongs to.
+          </p>
+          <label
+            >Game file types (optional)<input
+              aria-label="Game file types"
+              bind:value={fileTypes}
+              placeholder="e.g. iso, chd, rom"
+            /></label
+          >
+          <p class="field-hint">
+            Only these file types are accepted for this emulator. Leave empty to
+            use each console's usual types.
+          </p>
+        {/if}
         <details>
-          <summary>Launch arguments</summary><label
+          <summary>Launch arguments and working folder</summary><label
             >Arguments, one per line<textarea
               aria-label="Emulator launch arguments"
               bind:value={args}
@@ -272,6 +327,24 @@
             Use {"{game}"} for the game path and {"{core}"} for a core. Each line
             is one argument; paths do not need quotes.
           </p>
+          <label
+            >Working folder (optional)
+            <div class="input-with-button">
+              <input
+                aria-label="Emulator working folder"
+                bind:value={workingDir}
+                oninput={() => {
+                  pickerRequest.folder++;
+                }}
+                placeholder="Defaults to the emulator's own folder"
+              /><button
+                type="button"
+                class="secondary-button"
+                aria-label="Choose working folder"
+                onclick={(event) => choose(event, "folder")}><FolderOpen size={15} /></button
+              >
+            </div></label
+          >
         </details>
         <div class="editor-actions">
           <button
@@ -290,6 +363,82 @@
 </section>
 
 <style>
+  form fieldset {
+    display: grid;
+    gap: 14px;
+    border: 0;
+    padding: 0;
+    margin: 18px 0 0;
+    min-width: 0;
+  }
+  form fieldset > label,
+  form details label {
+    display: grid;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  form fieldset input:not([type="checkbox"]),
+  form fieldset select,
+  form fieldset textarea {
+    width: 100%;
+    font-size: 13px;
+    padding: 9px 11px;
+    box-sizing: border-box;
+  }
+  form fieldset textarea {
+    font-family: ui-monospace, Consolas, monospace;
+    min-height: 84px;
+  }
+  form details summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  form details {
+    display: grid;
+    gap: 10px;
+  }
+  .also-runs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 140px;
+    overflow: auto;
+    padding: 10px;
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .also-runs legend {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 0 6px;
+  }
+  .check-chip {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    margin: 0;
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 11px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .check-chip:has(input:checked) {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .check-chip input {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+  }
   .emulator-settings {
     padding: 22px 0;
     border-bottom: 1px solid var(--line);

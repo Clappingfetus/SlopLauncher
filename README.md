@@ -87,7 +87,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.13.4 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.4). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.14.0 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.4). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
@@ -143,7 +143,7 @@ See [security and publication boundaries](SECURITY.md). Do not attach database f
 - Store filters for single-player, multi-player, MMO, free and paid games.
 - Store recommendations based on your recently played games, and a Steam store search box.
 
-Read the [v0.13.4 changelog](CHANGELOG.md) for the complete release notes.
+Read the [v0.14.0 changelog](CHANGELOG.md) for the complete release notes.
 
 ## Contributors
 

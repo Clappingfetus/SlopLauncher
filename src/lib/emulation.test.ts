@@ -4,6 +4,7 @@ import {
   presetsFor,
   emulatorPresets,
   emulatedPlatform,
+  profileServes,
 } from "./emulation";
 import { demoGames } from "./demo";
 import { identity, resourceLinks } from "./enrichment";
@@ -55,5 +56,21 @@ describe("emulated games in a changing library", () => {
     const copy = mergeDiscovered([game], [])[0].copies[0];
     expect(copy.emulation?.profileId).toBe("profile");
     expect(game.favorite).toBe(true);
+  });
+});
+describe("custom emulator profiles", () => {
+  it("serve their main console and any extra consoles the user ticked", () => {
+    const profile = {
+      id: "p",
+      name: "Mine",
+      platform: "nes",
+      kind: "custom",
+      executable: "C:\\emu.exe",
+      arguments: ["{game}"],
+      extraPlatforms: ["snes"],
+    } as const;
+    expect(profileServes(profile as never, "nes")).toBe(true);
+    expect(profileServes(profile as never, "snes")).toBe(true);
+    expect(profileServes(profile as never, "ps1")).toBe(false);
   });
 });

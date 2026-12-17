@@ -3223,3 +3223,15 @@ dialog.grouping-dialog { width: 980px; max-width: calc(100vw - 40px); }
   .settings-nav{position:static;flex-direction:row;flex-wrap:wrap}
   .settings-nav-about{display:none}
 }
+
+/* Settings: header and side menu stay put; only the section content scrolls */
+.settings-page{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+.settings-page-heading{flex:none;max-width:1040px;margin-bottom:20px}
+.settings-layout{flex:1;min-height:0;width:100%;grid-template-rows:minmax(0,1fr)}
+.settings-nav{position:static;align-self:start}
+.settings-content{height:100%;overflow:auto;padding:0 8px 36px 0;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+@media (max-width:900px){
+  .settings-page{overflow:auto}
+  .settings-layout{flex:none}
+  .settings-content{height:auto;overflow:visible}
+}

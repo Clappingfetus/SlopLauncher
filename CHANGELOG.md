@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.14.0 · December 17, 2026
+
+### Settings
+
+- Settings is reorganized into a side menu: Appearance, Library, Desktop & data, Accounts & keys and Emulation. One section shows at a time, with a short description and labeled groups. The title and menu stay in place while a section scrolls.
+
+### Emulation
+
+- The emulator profile Systems dropdown is grouped by maker and gains about 35 systems, including NES, SNES, N64, Game Boy, GBA, DS, 3DS, Wii, Genesis, Saturn, Dreamcast, PSP, Xbox, Xbox 360, Neo Geo, arcade, 3DO and MSX.
+- New presets: Mesen, Snes9x, Project64, mGBA, melonDS, Azahar, BlastEm, Flycast, PPSSPP, xemu and Xenia. Dolphin now covers the Wii, and RetroArch works with nearly every new system.
+- Artwork and achievement matching cover the new systems.
+- Switch presets: Eden, Ryubing / Ryujinx and Citron. PlayStation 4: shadPS4.
+- Custom emulators: tick every console an emulator can play, limit it to your own game file types, and set its working folder. When you add a game you pick which of its consoles it belongs to.
+
+[Compare v0.13.4 and v0.14.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.13.4...v0.14.0).
+
 ## v0.13.4 · December 17, 2026
 
 ### Store

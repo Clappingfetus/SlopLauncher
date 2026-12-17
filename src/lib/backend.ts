@@ -55,8 +55,9 @@ export async function validateEmulatorProfile(
 }
 export async function chooseEmulatedFile(
   platform: ConsoleId,
+  extensions?: string[],
 ): Promise<string | null> {
-  return desktop ? invoke("choose_emulated_file", { platform }) : null;
+  return desktop ? invoke("choose_emulated_file", { platform, extensions }) : null;
 }
 export async function chooseEmulatorCore(): Promise<string | null> {
   return desktop ? invoke("choose_emulator_core") : null;
@@ -70,8 +71,9 @@ export async function updateEmulated(
   copyId: string,
   profileId: string,
   gamePath: string,
+  platform?: ConsoleId,
 ): Promise<Copy> {
-  return invoke("update_emulated", { gameId, copyId, profileId, gamePath });
+  return invoke("update_emulated", { gameId, copyId, profileId, gamePath, platform });
 }
 export async function accountStatus(): Promise<AccountStatus[]> {
   return desktop ? invoke("account_status") : [];

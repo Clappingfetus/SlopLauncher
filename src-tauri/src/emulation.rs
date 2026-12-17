@@ -18,6 +18,20 @@ pub struct Profile {
     pub executable: String,
     pub core_path: Option<String>,
     pub arguments: Vec<String>,
+    /// Other consoles this emulator also runs (custom emulators).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_platforms: Vec<String>,
+    /// Game file types this emulator accepts; empty uses the console defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
+    /// Folder the emulator starts in; empty uses the emulator's own folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
+}
+impl Profile {
+    fn serves(&self, platform: &str) -> bool {
+        self.platform == platform || self.extra_platforms.iter().any(|p| p == platform)
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +48,8 @@ pub struct Input {
     title: String,
     profile_id: String,
     game_path: String,
+    #[serde(default)]
+    platform: Option<String>,
 }
 /// id, IGDB platform, ScreenScraper system, RetroAchievements console (0 = none), RetroArch support, file extensions.
 pub const MORE_SYSTEMS: &[(&str, u64, u64, u64, bool, &[&str])] = &[
@@ -86,6 +102,7 @@ const MORE_EMULATORS: &[(&str, &[&str])] = &[
     ("ppsspp", &["psp"]),
     ("xemu", &["xbox"]),
     ("xenia", &["xbox360"]),
+    ("citron", &["switch"]),
 ];
 fn more(platform: &str) -> Option<&'static (&'static str, u64, u64, u64, bool, &'static [&'static str])> {
     MORE_SYSTEMS.iter().find(|s| s.0 == platform)
@@ -151,8 +168,22 @@ pub fn validate_profiles(profiles: &[Profile]) -> Result<(), String> {
             || p.name.trim().is_empty()
             || p.name.len() > 200
             || !supports(&p.kind, &p.platform)
+            || p.extra_platforms.len() > 64
+            || p.extra_platforms.iter().any(|x| !supports(&p.kind, x))
         {
             return Err("Invalid or duplicate emulator profile.".into());
+        }
+        if p.extensions.len() > 32
+            || p.extensions.iter().any(|e| {
+                e.is_empty() || e.len() > 16 || !e.chars().all(|c| c.is_ascii_alphanumeric())
+            })
+        {
+            return Err("File types are short names like iso, chd or nsp, separated by commas.".into());
+        }
+        if let Some(dir) = p.working_dir.as_deref().filter(|d| !d.is_empty()) {
+            if !Path::new(dir).is_absolute() || dir.contains('\0') || !Path::new(dir).is_dir() {
+                return Err("Choose an existing absolute working folder, or leave it empty.".into());
+            }
         }
         if !Path::new(&p.executable).is_absolute()
             || p.executable.len() > 32767
@@ -239,7 +270,7 @@ pub fn extensions(platform: &str) -> &'static [&'static str] {
         other => more(other).map_or(&[], |s| s.5),
     }
 }
-fn content(raw: &str, platform: &str) -> Result<PathBuf, String> {
+fn content(raw: &str, platform: &str, custom: &[String]) -> Result<PathBuf, String> {
     let mut p = PathBuf::from(raw);
     if !p.is_absolute() {
         return Err("Choose an absolute game file or folder path.".into());
@@ -265,7 +296,11 @@ fn content(raw: &str, platform: &str) -> Result<PathBuf, String> {
     if matches!(
         ext.as_str(),
         "exe" | "bat" | "cmd" | "ps1" | "lnk" | "url" | "msi"
-    ) || (!extensions(platform).is_empty() && !extensions(platform).contains(&ext.as_str()))
+    ) || if custom.is_empty() {
+        !extensions(platform).is_empty() && !extensions(platform).contains(&ext.as_str())
+    } else {
+        !custom.iter().any(|c| c.eq_ignore_ascii_case(&ext))
+    }
     {
         return Err("Choose a supported game image, playlist or installed game executable for this console.".into());
     }
@@ -292,13 +327,13 @@ fn plan(copy: &Copy, profiles: &[Profile]) -> Result<Launch, String> {
         .as_ref()
         .ok_or("This emulated copy has no launch configuration.")?;
     let p = profile(profiles, &e.profile_id)?;
-    if p.platform != e.platform {
+    if !p.serves(&e.platform) {
         return Err(
             "The profile's console changed. Update this game's emulator in Game Details.".into(),
         );
     }
     let exe = check_profile(p)?;
-    let game = content(&e.game_path, &e.platform)?;
+    let game = content(&e.game_path, &e.platform, &p.extensions)?;
     let core = p
         .core_path
         .as_deref()
@@ -325,10 +360,14 @@ fn plan(copy: &Copy, profiles: &[Profile]) -> Result<Launch, String> {
     if args.iter().map(String::len).sum::<usize>() > 30000 {
         return Err("The launch arguments are too long.".into());
     }
-    let directory = exe
-        .parent()
-        .ok_or("The emulator has no working folder")?
-        .to_path_buf();
+    let directory = match p.working_dir.as_deref().filter(|d| !d.is_empty()) {
+        Some(dir) if Path::new(dir).is_dir() => PathBuf::from(dir),
+        Some(_) => return Err("The emulator's working folder was not found. Check it in Settings.".into()),
+        None => exe
+            .parent()
+            .ok_or("The emulator has no working folder")?
+            .to_path_buf(),
+    };
     Ok(Launch {
         executable: exe,
         args,
@@ -355,9 +394,13 @@ pub fn launch(copy: &Copy, db: &Connection) -> Result<String, String> {
     })?;
     Ok("Launch request sent to the emulator.".into())
 }
-fn copy_for(p: &Profile, path: &str, id: String) -> Result<Copy, String> {
+fn copy_for(p: &Profile, path: &str, id: String, platform: Option<&str>) -> Result<Copy, String> {
     check_profile(p)?;
-    let game = content(path, &p.platform)?;
+    let platform = platform.unwrap_or(&p.platform);
+    if !p.serves(platform) {
+        return Err("This emulator profile is not set up for that console.".into());
+    }
+    let game = content(path, platform, &p.extensions)?;
     Ok(Copy {
         install_size_bytes: Path::new(path)
             .extension()
@@ -393,7 +436,7 @@ fn copy_for(p: &Profile, path: &str, id: String) -> Result<Copy, String> {
         arguments: None,
         emulation: Some(EmulatedCopy {
             retro_achievements_game_id: None,
-            platform: p.platform.clone(),
+            platform: platform.to_string(),
             profile_id: p.id.clone(),
             game_path: regular_path(&game),
         }),
@@ -409,7 +452,7 @@ pub fn add_emulated(input: Input, state: State<'_, AppState>) -> Result<Game, St
     let s = settings(&db)?;
     let p = profile(&s.emulators, &input.profile_id)?;
     let id = format!("emulated:{}", uuid::Uuid::new_v4());
-    let copy = copy_for(p, &input.game_path, id.clone())?;
+    let copy = copy_for(p, &input.game_path, id.clone(), input.platform.as_deref())?;
     let path = &copy.emulation.as_ref().unwrap().game_path;
     let mut query = db.prepare("SELECT data FROM games").map_err(crate::err)?;
     for data in query
@@ -419,7 +462,7 @@ pub fn add_emulated(input: Input, state: State<'_, AppState>) -> Result<Game, St
         if let Ok(g) = serde_json::from_str::<Game>(&data.map_err(crate::err)?) {
             if g.copies.iter().any(|c| {
                 c.emulation.as_ref().is_some_and(|e| {
-                    e.platform == p.platform && e.game_path.eq_ignore_ascii_case(path)
+                    e.platform == copy.emulation.as_ref().unwrap().platform && e.game_path.eq_ignore_ascii_case(path)
                 })
             }) {
                 return Err("This game file is already in your library. Change its emulator in Game Details.".into());
@@ -434,6 +477,7 @@ pub fn update_emulated(
     copy_id: String,
     profile_id: String,
     game_path: String,
+    platform: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Copy, String> {
     let db = state.db.lock().map_err(crate::err)?;
@@ -453,7 +497,7 @@ pub fn update_emulated(
         return Err("This emulated copy is no longer in your library.".into());
     }
     let previous=game.copies.iter().find(|c|c.id==copy_id).unwrap();
-    let mut updated=copy_for(p, &game_path, copy_id)?;
+    let mut updated=copy_for(p, &game_path, copy_id, platform.as_deref())?;
     retain_achievement_link(previous,&mut updated);
     Ok(updated)
 }
@@ -463,10 +507,12 @@ fn retain_achievement_link(previous:&Copy,updated:&mut Copy) {
     }
 }
 #[tauri::command]
-pub async fn choose_emulated_file(platform: String) -> Result<Option<String>, String> {
+pub async fn choose_emulated_file(platform: String, extensions: Option<Vec<String>>) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dialog = rfd::FileDialog::new().set_title("Choose a game image or boot file");
-        let filter = extensions(&platform);
+        let custom = extensions.unwrap_or_default();
+        let custom: Vec<&str> = custom.iter().map(String::as_str).collect();
+        let filter = if custom.is_empty() { self::extensions(&platform) } else { &custom[..] };
         let dialog = if filter.is_empty() {
             dialog
         } else {
@@ -526,6 +572,9 @@ mod tests {
                 executable: self.exe.to_string_lossy().into(),
                 core_path: None,
                 arguments: args.iter().map(|a| a.to_string()).collect(),
+                extra_platforms: vec![],
+                extensions: vec![],
+                working_dir: None,
             }
         }
         fn file(&self, name: &str) -> PathBuf {
@@ -559,7 +608,7 @@ mod tests {
         ] {
             let p = f.profile(console, kind, &args);
             let file = f.file(&format!("{console}/Game & friend's 日本語.{ext}"));
-            let c = copy_for(&p, file.to_str().unwrap(), "future".into()).unwrap();
+            let c = copy_for(&p, file.to_str().unwrap(), "future".into(), None).unwrap();
             let launch = plan(&c, &[p.clone()]).unwrap();
             assert_eq!(
                 launch.args.last().unwrap(),
@@ -581,7 +630,7 @@ mod tests {
         let game = f.file("Game {core} & spaces.chd");
         let mut p = f.profile("ps1", "retroarch", &["-L", "{core}", "{game}"]);
         p.core_path = Some(core.to_string_lossy().into());
-        let c = copy_for(&p, game.to_str().unwrap(), "new".into()).unwrap();
+        let c = copy_for(&p, game.to_str().unwrap(), "new".into(), None).unwrap();
         let first = plan(&c, &[p.clone()]).unwrap();
         assert_eq!(first.args[2], regular_path(&game.canonicalize().unwrap()));
         assert!(first.args[2].contains("{core}"));
@@ -596,24 +645,24 @@ mod tests {
         let f = Fixture::new();
         let eboot = f.file("PS3/PS3_GAME/USRDIR/EBOOT.BIN");
         assert_eq!(
-            content(f.root.join("PS3").to_str().unwrap(), "ps3").unwrap(),
+            content(f.root.join("PS3").to_str().unwrap(), "ps3", &[]).unwrap(),
             eboot.canonicalize().unwrap()
         );
         let ps4 = f.file("PS4/eboot.bin");
         assert_eq!(
-            content(f.root.join("PS4").to_str().unwrap(), "ps4").unwrap(),
+            content(f.root.join("PS4").to_str().unwrap(), "ps4", &[]).unwrap(),
             ps4.canonicalize().unwrap()
         );
         let rpx = f.file("WiiU/code/game.rpx");
         assert_eq!(
-            content(f.root.join("WiiU").to_str().unwrap(), "wiiu").unwrap(),
+            content(f.root.join("WiiU").to_str().unwrap(), "wiiu", &[]).unwrap(),
             rpx.canonicalize().unwrap()
         );
         f.file("WiiU/code/ambiguous.rpx");
-        assert!(content(f.root.join("WiiU").to_str().unwrap(), "wiiu").is_err());
-        assert!(content("relative.iso", "ps2").is_err());
-        assert!(content(f.exe.to_str().unwrap(), "other").is_err());
-        assert!(content(f.root.join("missing.chd").to_str().unwrap(), "ps1").is_err());
+        assert!(content(f.root.join("WiiU").to_str().unwrap(), "wiiu", &[]).is_err());
+        assert!(content("relative.iso", "ps2", &[]).is_err());
+        assert!(content(f.exe.to_str().unwrap(), "other", &[]).is_err());
+        assert!(content(f.root.join("missing.chd").to_str().unwrap(), "ps1", &[]).is_err());
     }
     #[test]
     fn invalid_profiles_and_unsupported_platform_combinations_are_rejected() {
@@ -656,7 +705,7 @@ mod tests {
             }
             p.arguments
                 .splice(0..0, ["--record".into(), output.to_string_lossy().into()]);
-            let copy = copy_for(&p, game.to_str().unwrap(), "recorded".into()).unwrap();
+            let copy = copy_for(&p, game.to_str().unwrap(), "recorded".into(), None).unwrap();
             let launch = plan(&copy, &[p]).unwrap();
             assert!(launch.command().status().unwrap().success());
             let text = std::fs::read_to_string(output).unwrap();
@@ -670,7 +719,7 @@ mod tests {
         let f = Fixture::new();
         let p = f.profile("ps1", "duckstation", &["{game}"]);
         let game = f.file("Future.chd");
-        let c = copy_for(&p, game.to_str().unwrap(), "future".into()).unwrap();
+        let c = copy_for(&p, game.to_str().unwrap(), "future".into(), None).unwrap();
         let restored: Copy = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(restored.emulation.unwrap().profile_id, p.id);
         let settings: Settings = serde_json::from_value(
@@ -678,5 +727,27 @@ mod tests {
         )
         .unwrap();
         assert!(settings.emulators.is_empty());
+    }
+    #[test]
+    fn custom_emulators_serve_several_consoles_with_their_own_file_types_and_folder() {
+        let f = Fixture::new();
+        let mut p = f.profile("nes", "custom", &["--fast", "{game}"]);
+        p.extra_platforms = vec!["snes".into(), "gb".into()];
+        p.extensions = vec!["abc".into()];
+        p.working_dir = Some(f.root.to_string_lossy().into());
+        validate_profiles(&[p.clone()]).unwrap();
+        let rom = f.file("Mine.ABC");
+        let copy = copy_for(&p, rom.to_str().unwrap(), "x".into(), Some("snes")).unwrap();
+        assert_eq!(copy.emulation.as_ref().unwrap().platform, "snes");
+        let launch = plan(&copy, &[p.clone()]).unwrap();
+        assert_eq!(launch.directory, f.root);
+        assert!(copy_for(&p, rom.to_str().unwrap(), "x".into(), Some("ps1")).is_err());
+        let other = f.file("Mine.nes");
+        assert!(copy_for(&p, other.to_str().unwrap(), "x".into(), None).is_err());
+        p.extensions = vec!["bad ext".into()];
+        assert!(validate_profiles(&[p.clone()]).is_err());
+        p.extensions.clear();
+        p.extra_platforms = vec!["nonsense".into()];
+        assert!(validate_profiles(&[p]).is_err());
     }
 }

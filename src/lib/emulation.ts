@@ -67,13 +67,13 @@ export const emulatorPresets = [
   { id: "shadps4", name: "shadPS4", consoles: ["ps4"], args: ["-g", "{game}"] },
   {
     id: "switch",
-    name: "Switch · Eden / Yuzu-compatible",
+    name: "Eden (Yuzu-compatible)",
     consoles: ["switch"],
     args: ["-g", "{game}"],
   },
   {
     id: "ryujinx",
-    name: "Switch · Ryujinx-compatible",
+    name: "Ryubing / Ryujinx",
     consoles: ["switch"],
     args: ["{game}"],
   },
@@ -195,8 +195,14 @@ export const emulatorPresets = [
     args: ["{game}"],
   },
   {
+    id: "citron",
+    name: "Citron (Yuzu-compatible)",
+    consoles: ["switch"],
+    args: ["-g", "{game}"],
+  },
+  {
     id: "custom",
-    name: "Other emulator",
+    name: "Custom emulator",
     consoles: consoles.map((p) => p.id),
     args: ["{game}"],
   },
@@ -210,6 +216,12 @@ export interface EmulatorProfile {
   executable: string;
   corePath?: string;
   arguments: string[];
+  /** Other consoles this (custom) emulator also runs. */
+  extraPlatforms?: ConsoleId[];
+  /** Game file types it accepts; empty uses the console defaults. */
+  extensions?: string[];
+  /** Folder the emulator starts in; empty uses its own folder. */
+  workingDir?: string;
 }
 export interface EmulatedCopy {
   retroAchievementsGameId?: number;
@@ -221,6 +233,11 @@ export interface EmulatedGameInput {
   title: string;
   profileId: string;
   gamePath: string;
+  platform?: ConsoleId;
+}
+/** True when a profile runs games for this console. */
+export function profileServes(profile: EmulatorProfile, platform: ConsoleId) {
+  return profile.platform === platform || !!profile.extraPlatforms?.includes(platform);
 }
 const consoleMakers: [string, string[]][] = [
   ["Nintendo", ["nes", "snes", "n64", "gamecube", "wii", "wiiu", "switch", "gb", "gbc", "gba", "nds", "n3ds", "virtualboy"]],

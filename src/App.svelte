@@ -3526,6 +3526,7 @@
         copy.id,
         input.profileId,
         input.gamePath,
+        input.platform,
       );
       const current = currentGame();
       if (!current) return;
