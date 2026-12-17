@@ -60,6 +60,16 @@ export const genres = [
   ["casual", "Casual"],
   ["coop", "Co-op"],
   ["vr", "VR"],
+  ["hackslash", "Hack & Slash"],
+  ["bulletheaven", "Bullet Heaven"],
+  ["idler", "Idler"],
+  ["actionrpg", "Action RPG"],
+  ["datingsim", "Dating Sim"],
+  ["towerdefense", "Tower Defense"],
+  ["characteraction", "Character Action"],
+  ["pointclick", "Point & Click"],
+  ["survivalhorror", "Survival Horror"],
+  ["arcade", "Arcade"],
 ] as const;
 export type Genre = (typeof genres)[number][0];
 

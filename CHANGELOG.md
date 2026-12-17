@@ -5,6 +5,7 @@
 ### Store
 
 - Fixed: play and install buttons on store pages, such as Steam's **Yes, Steam is installed**, now open the store's app. Only a store's own pages can do this, and only to show, install or play a game.
+- Ten more genres: Hack & Slash, Bullet Heaven, Idler, Action RPG, Dating Sim, Tower Defense, Character Action, Point & Click, Survival Horror and Arcade.
 - Player and price filters are applied by Steam, so filtered lists are filled with matching games.
 - Lists, searches, recommendations and cover art are cached on this PC. A saved list opens at once and updates when it is more than six hours old.
 

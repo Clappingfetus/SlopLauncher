@@ -51,6 +51,16 @@ fn tag(genre: &str) -> Option<Option<u32>> {
         "casual" => Some(597),
         "coop" => Some(1685),
         "vr" => Some(21978),
+        "hackslash" => Some(1646),
+        "bulletheaven" => Some(723991),
+        "idler" => Some(615955),
+        "actionrpg" => Some(4231),
+        "datingsim" => Some(9551),
+        "towerdefense" => Some(1645),
+        "characteraction" => Some(3955),
+        "pointclick" => Some(1698),
+        "survivalhorror" => Some(3978),
+        "arcade" => Some(1773),
         _ => return None,
     })
 }
