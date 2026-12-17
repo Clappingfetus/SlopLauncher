@@ -17,7 +17,7 @@
     disabled?: boolean;
     prepare: () => Promise<void>;
     onimport: (
-      picks: { title: string; path: string }[],
+      picks: { title: string; path: string; discs?: string[] }[],
       profileId: string,
       platform: RomFolder["platform"],
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;
@@ -25,6 +25,7 @@
   } = $props();
   interface Row {
     path: string;
+    discs?: string[];
     title: string;
     size?: number;
     inLibrary: boolean;
@@ -112,7 +113,7 @@
         const rows = r.rows.filter((x) => !x.inLibrary && (!onlyPicked || x.pick));
         if (!rows.length) continue;
         const res = await onimport(
-          rows.map((x) => ({ title: x.title, path: x.path })),
+          rows.map((x) => ({ title: x.title, path: x.path, discs: x.discs })),
           r.profileId,
           r.folder.platform,
         );
@@ -231,7 +232,7 @@
                   <label
                     ><input type="checkbox" bind:checked={x.pick} disabled={x.inLibrary} />
                     <span class="gt">{x.title}</span>
-                    <small>{x.inLibrary ? "In library" : size(x.size)}</small></label
+                    <small>{x.inLibrary ? "In library" : x.discs?.length ? `${x.discs.length} discs · ${size(x.size)}` : size(x.size)}</small></label
                   >
                 </li>
               {/each}

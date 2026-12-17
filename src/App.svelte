@@ -3550,7 +3550,7 @@
     requireSavedEmulationData();
   }
   async function importRomBatch(
-    picks: { title: string; path: string }[],
+    picks: { title: string; path: string; discs?: string[] }[],
     profileId: string,
     platform: ConsoleId,
   ) {

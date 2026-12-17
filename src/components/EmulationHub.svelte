@@ -25,7 +25,7 @@
     onfolders: (folders: RomFolder[]) => Promise<void>;
     prepare: () => Promise<void>;
     onimport: (
-      picks: { title: string; path: string }[],
+      picks: { title: string; path: string; discs?: string[] }[],
       profileId: string,
       platform: RomFolder["platform"],
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;

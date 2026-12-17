@@ -64,6 +64,8 @@ export interface RomFile {
   title: string;
   size?: number;
   inLibrary: boolean;
+  /** Every disc of a multi-disc game, in order. */
+  discs?: string[];
 }
 export interface RomScan {
   items: RomFile[];
@@ -129,7 +131,7 @@ export async function scanRomFolder(
   return invoke("scan_rom_folder", { path, platform, profileId });
 }
 export async function addEmulatedBatch(
-  picks: { title: string; path: string }[],
+  picks: { title: string; path: string; discs?: string[] }[],
   profileId: string,
   platform: ConsoleId,
 ): Promise<{ games: Game[]; failed: string[] }> {

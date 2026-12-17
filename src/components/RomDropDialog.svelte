@@ -12,7 +12,7 @@
     items: DroppedRom[];
     profiles: EmulatorProfile[];
     onimport: (
-      picks: { title: string; path: string }[],
+      picks: { title: string; path: string; discs?: string[] }[],
       profileId: string,
       platform: ConsoleId,
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;

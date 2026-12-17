@@ -70,6 +70,9 @@ pub struct RomFile {
     pub title: String,
     pub size: Option<u64>,
     pub in_library: bool,
+    /// Every disc of a multi-disc game in play order. Empty for single files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<String>,
 }
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -248,7 +251,66 @@ pub(crate) fn known_paths(db: &rusqlite::Connection) -> HashSet<String> {
             }
         }
     }
+    // A playlist stands for all of its discs.
+    for playlist in known.iter().filter(|p| p.ends_with(".m3u")).cloned().collect::<Vec<_>>() {
+        if let Ok(text) = std::fs::read_to_string(&playlist) {
+            if text.len() < 65_536 {
+                known.extend(text.lines().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty() && !l.starts_with('#')));
+            }
+        }
+    }
     known
+}
+/// Splits a file name into the name without its disc tag and the disc number,
+/// for "Game (Disc 2)", "Game [Disk 2 of 3]", "Game - CD2" and similar.
+pub fn split_disc(stem: &str) -> Option<(String, u32)> {
+    use std::sync::OnceLock;
+    static TAG: OnceLock<regex::Regex> = OnceLock::new();
+    let tag = TAG.get_or_init(|| {
+        regex::Regex::new(r"(?i)[\s._-]*[(\[]?\s*\b(?:disc|disk|cd)\s*[-_ ]?0*(\d{1,2})(?:\s*(?:of|/)\s*\d{1,2})?\s*[)\]]?").unwrap()
+    });
+    let caps = tag.captures(stem)?;
+    let number: u32 = caps[1].parse().ok().filter(|n| (1..=99).contains(n))?;
+    let whole = caps.get(0)?;
+    let rest = format!("{} {}", &stem[..whole.start()], &stem[whole.end()..]);
+    let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    let rest = rest.trim_matches(|c: char| c == '-' || c == '_' || c == '.' || c.is_whitespace()).to_string();
+    (!rest.is_empty()).then_some((rest, number))
+}
+/// Turns "Game (Disc 1)", "Game (Disc 2)" into one entry that remembers every disc.
+fn group_discs(items: Vec<RomFile>) -> Vec<RomFile> {
+    use std::collections::BTreeMap;
+    let mut groups: BTreeMap<(String, String), Vec<(u32, RomFile)>> = BTreeMap::new();
+    let mut out = vec![];
+    for item in items {
+        let path = Path::new(&item.path);
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some((rest, number)) = split_disc(&stem) else {
+            out.push(item);
+            continue;
+        };
+        // Discs may sit in one folder or in "Disc 1", "Disc 2" subfolders.
+        let mut dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| split_disc(&format!("x {n}")).is_some()) {
+            dir = dir.parent().unwrap_or(Path::new("")).to_path_buf();
+        }
+        let key = (dir.to_string_lossy().to_ascii_lowercase(), rest.to_ascii_lowercase());
+        groups.entry(key).or_default().push((number, item));
+    }
+    for (_, mut parts) in groups {
+        parts.sort_by_key(|(n, _)| *n);
+        let distinct = parts.windows(2).all(|w| w[0].0 != w[1].0);
+        if parts.len() < 2 || !distinct {
+            out.extend(parts.into_iter().map(|(_, i)| i));
+            continue;
+        }
+        let stem = Path::new(&parts[0].1.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let title = clean_title(&split_disc(&stem).map(|(r, _)| r).unwrap_or(stem));
+        let discs: Vec<String> = parts.iter().map(|(_, i)| i.path.clone()).collect();
+        let size = parts.iter().map(|(_, i)| i.size).try_fold(0u64, |a, s| s.map(|s| a + s));
+        out.push(RomFile { path: discs[0].clone(), title, size, in_library: parts[0].1.in_library, discs });
+    }
+    out
 }
 pub fn scan(folder: &Path, platform: &str, p: &Profile, known: &HashSet<String>) -> Scan {
     let allow = accepted(p, platform);
@@ -268,9 +330,13 @@ pub fn scan(folder: &Path, platform: &str, p: &Profile, known: &HashSet<String>)
                 size: std::fs::metadata(&f).ok().filter(|m| m.is_file()).map(|m| m.len()),
                 title: clean_title(&stem),
                 path: shown,
+                discs: vec![],
             }
         })
         .collect();
+    if allow.iter().any(|e| e == "m3u") {
+        items = group_discs(items);
+    }
     items.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.path.cmp(&b.path)));
     Scan { items, truncated }
 }
@@ -321,10 +387,34 @@ pub async fn scan_rom_folder(
     .await
     .map_err(crate::err)?
 }
+/// Writes one playlist for a multi-disc game in the app's own folder, never in the ROM folder.
+fn playlist_for(app: &tauri::AppHandle, pick: &Pick, allow: &[String]) -> Result<String, String> {
+    use tauri::Manager;
+    if pick.discs.len() > 32 {
+        return Err("Too many discs.".into());
+    }
+    let mut lines = vec![];
+    for d in &pick.discs {
+        let p = Path::new(d);
+        if !p.is_absolute() || !p.is_file() || d.contains(['\n', '\r']) || !allow.contains(&ext(p)) {
+            return Err("A disc could not be used.".into());
+        }
+        lines.push(d.clone());
+    }
+    let dir = app.path().app_data_dir().map_err(crate::err)?.join("playlists");
+    std::fs::create_dir_all(&dir).map_err(crate::err)?;
+    let safe: String = clean_title(&pick.title).chars().map(|c| if c.is_alphanumeric() || c == ' ' { c } else { '_' }).take(60).collect();
+    let file = dir.join(format!("{}-{}.m3u", safe.trim(), &uuid::Uuid::new_v4().to_string()[..8]));
+    std::fs::write(&file, lines.join("\r\n") + "\r\n").map_err(crate::err)?;
+    Ok(super::regular_path(&file))
+}
 #[derive(Deserialize)]
 pub struct Pick {
     title: String,
     path: String,
+    /// Discs of a multi-disc game; they are bundled into one playlist.
+    #[serde(default)]
+    discs: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -386,6 +476,7 @@ pub fn add_emulated_batch(
     profile_id: String,
     platform: String,
     state: State<'_, AppState>,
+    app: tauri::AppHandle,
 ) -> Result<Imported, String> {
     if picks.len() > MAX_GAMES {
         return Err("Import at most 20,000 games at a time.".into());
@@ -395,7 +486,17 @@ pub fn add_emulated_batch(
     let p = profile(&s.emulators, &profile_id)?;
     let mut known = known_paths(&db);
     let (mut games, mut failed) = (vec![], vec![]);
-    for pick in picks {
+    let allow = accepted(p, &platform);
+    for mut pick in picks {
+        if pick.discs.len() > 1 {
+            match playlist_for(&app, &pick, &allow) {
+                Ok(list) => pick.path = list,
+                Err(_) => {
+                    failed.push(pick.path);
+                    continue;
+                }
+            }
+        }
         let title = pick.title.trim();
         if title.is_empty() || title.len() > 300 {
             failed.push(pick.path);
@@ -441,6 +542,25 @@ mod tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, body).unwrap();
+    }
+    #[test]
+    fn discs_of_one_game_become_one_entry() {
+        assert_eq!(split_disc("Final Fantasy VII (USA) (Disc 2)"), Some(("Final Fantasy VII (USA)".into(), 2)));
+        assert_eq!(split_disc("Game [Disk 1 of 3]"), Some(("Game".into(), 1)));
+        assert_eq!(split_disc("Game - CD2"), Some(("Game".into(), 2)));
+        assert_eq!(split_disc("Discworld"), None);
+        let root = tree();
+        for f in ["FF7 (USA) (Disc 1).cue", "FF7 (USA) (Disc 2).cue", "FF7 (USA) (Disc 3).cue", "FF7 (Europe) (Disc 1).cue", "Solo.cue", "Other/G (Disc 1)/g.cue"] {
+            touch(&root, f, "x");
+        }
+        touch(&root, "Other/G (Disc 2)/g (Disc 2).cue", "x");
+        let p = profile("duckstation", "ps1", &[]);
+        let found = scan(&root, "ps1", &p, &HashSet::new());
+        let titles: Vec<_> = found.items.iter().map(|i| (i.title.as_str(), i.discs.len())).collect();
+        assert!(titles.contains(&("FF7 (USA)", 3)) || titles.contains(&("FF7", 3)), "{titles:?}");
+        assert!(titles.iter().any(|(t, n)| t.starts_with("FF7") && *n == 0), "{titles:?}");
+        assert!(titles.contains(&("Solo", 0)));
+        let _ = std::fs::remove_dir_all(root);
     }
     #[test]
     fn titles_lose_region_tags_and_underscores() {
