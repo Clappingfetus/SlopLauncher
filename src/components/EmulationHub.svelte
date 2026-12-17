@@ -30,27 +30,19 @@
       platform: RomFolder["platform"],
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;
   } = $props();
-  let advanced = $state(false);
-  const fresh = $derived(!advanced && !profiles.length && !folders.length);
   type Tab = "emulators" | "get" | "retroarch" | "folders" | "scan";
-  let tab = $state<Tab>("retroarch");
+  let tab = $state<Tab>("emulators");
   let picked = $state("");
   const tabs = $derived([
     ["emulators", "Emulators", profiles.length],
     ["get", "Get emulators", 0],
-    ["retroarch", "RetroArch", profiles.filter((p) => p.kind === "retroarch").length],
+    ["retroarch", "RetroArch Setup", profiles.filter((p) => p.kind === "retroarch").length],
     ["folders", "ROM folders", folders.length],
     ["scan", "Scan", 0],
   ] as [Tab, string, number][]);
 </script>
 
 <div class="hub">
-  {#if fresh}
-    <RetroArchSetup {profiles} {folders} {games} {disabled} {onprofiles} bind:picked onnext={() => (tab = "folders")} />
-    <button class="text-button other" onclick={() => { advanced = true; tab = "emulators"; }}
-      >I use a different emulator</button
-    >
-  {:else}
   <div class="tabs" role="tablist" aria-label="Emulation sections">
     {#each tabs as [id, label, n]}
       <button
@@ -89,14 +81,9 @@
       ongetfolders={() => (tab = "folders")}
     />
   </div>
-{/if}
 </div>
 
 <style>
-  .other {
-    margin-top: 18px;
-    font-size: 12px;
-  }
   .tabs {
     display: flex;
     gap: 4px;
