@@ -1,6 +1,6 @@
 //! New and upcoming popular games for the Store page, from Steam's public store
-//! search. No key or account is involved. What it returns is cached on disk so
-//! later visits open at once.
+//! search, with GOG and Epic games mixed in. No key or account is involved.
+//! What it returns is cached on disk so later visits open at once.
 use crate::AppState;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -10,13 +10,60 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+
+#[path = "storefront_others.rs"]
+mod others;
 
 const FRESH_MS: u64 = 6 * 60 * 60_000;
 /// Portrait art rarely changes, so it is asked for again only weekly.
 const ART_FRESH_MS: u64 = 7 * 24 * 60 * 60_000;
 const SAVED_SEARCHES: usize = 200;
 static ART: Mutex<()> = Mutex::new(());
+/// One list is built at a time, so the stores are never asked for several at once.
+static BUILD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// What the page's "Building your storefront" bar shows: (done, total).
+static PROGRESS: Mutex<Option<(AppHandle, u32, u32)>> = Mutex::new(None);
+
+fn progress_emit(app: &AppHandle, done: u32, total: u32, active: bool) {
+    let _ = app.emit(
+        "store-progress",
+        json!({"done": done, "total": total, "active": active}),
+    );
+}
+
+fn progress_begin(app: &AppHandle, total: u32) {
+    if let Ok(mut progress) = PROGRESS.lock() {
+        *progress = Some((app.clone(), 0, total));
+    }
+    progress_emit(app, 0, total, true);
+}
+
+/// One request made. Ignored when no list is being built.
+fn progress_tick() {
+    if let Ok(mut progress) = PROGRESS.lock() {
+        if let Some((app, done, total)) = progress.as_mut() {
+            *done = (*done + 1).min(*total);
+            progress_emit(app, *done, *total, true);
+        }
+    }
+}
+
+fn progress_end() {
+    if let Ok(mut progress) = PROGRESS.lock() {
+        if let Some((app, _, total)) = progress.take() {
+            progress_emit(&app, total, total, false);
+        }
+    }
+}
+
+/// Ends the bar when a build finishes by any route.
+struct Building;
+impl Drop for Building {
+    fn drop(&mut self) {
+        progress_end();
+    }
+}
 
 /// Steam's store tag for each genre offered on the page.
 fn tag(genre: &str) -> Option<Option<u32>> {
@@ -77,9 +124,19 @@ pub struct StoreGame {
     /// Portrait library art, when Steam publishes it.
     #[serde(default)]
     cover: Option<String>,
+    /// The store the game is from: "steam", "gog" or "epic".
+    #[serde(default = "steam")]
+    source: String,
+    /// The game's page when it is not Steam's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
     /// Steam's top tags for the listing, used to rank recommendations.
     #[serde(skip)]
     tags: Vec<u32>,
+}
+
+fn steam() -> String {
+    "steam".into()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -136,6 +193,8 @@ fn parse(html: &str) -> Vec<StoreGame> {
                 price: field(row, r#"discount_final_price[^"]*">([^<]*)<"#),
                 image,
                 cover: None,
+                source: steam(),
+                url: None,
                 tags: field(row, r#"data-ds-tagids="\[([\d,]*)\]""#)
                     .map(|ids| ids.split(',').filter_map(|id| id.parse().ok()).collect())
                     .unwrap_or_default(),
@@ -194,17 +253,26 @@ async fn search(
         query.push(("tags", tag));
     }
     query.extend_from_slice(filters);
-    state.providers.pace("store").await;
-    let response = state
-        .client
-        .get("https://store.steampowered.com/search/results/")
-        .query(&query)
-        .send()
-        .await
-        .map_err(|_| "Steam could not be reached.")?;
-    if response.status() == 429 {
-        return Err("Steam is limiting requests. Try again in a few minutes.".into());
-    }
+    // Steam limits how fast it can be asked; on a limit, wait and ask again.
+    let mut waits = [8, 20].into_iter();
+    let response = loop {
+        state.providers.pace("store").await;
+        let response = state
+            .client
+            .get("https://store.steampowered.com/search/results/")
+            .query(&query)
+            .send()
+            .await
+            .map_err(|_| "Steam could not be reached.")?;
+        if response.status() != 429 {
+            break response;
+        }
+        match waits.next() {
+            Some(seconds) => tokio::time::sleep(std::time::Duration::from_secs(seconds)).await,
+            None => return Err("Steam is limiting requests. Try again in a few minutes.".into()),
+        }
+    };
+    progress_tick();
     let body: Value = response
         .error_for_status()
         .map_err(|_| "Steam's store list is temporarily unavailable.")?
@@ -332,7 +400,7 @@ async fn add_art(
     let mut known: HashMap<u32, Art> = read(&path).unwrap_or_default();
     let mut missing: Vec<u32> = lists
         .iter()
-        .flat_map(|list| list.iter().map(|g| g.app_id))
+        .flat_map(|list| list.iter().filter(|g| g.source == "steam").map(|g| g.app_id))
         .filter(|id| {
             known
                 .get(id)
@@ -346,14 +414,16 @@ async fn add_art(
     for batch in missing.chunks(100) {
         let ids: Vec<_> = batch.iter().map(|id| json!({"appid": id})).collect();
         let input = json!({"ids":ids,"context":{"language":"english","country_code":"US"},"data_request":{"include_assets":true}});
-        match crate::providers::json_response(
+        state.providers.pace("store").await;
+        let result = crate::providers::json_response(
             state
                 .client
                 .get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")
                 .query(&[("input_json", input.to_string())]),
         )
-        .await
-        {
+        .await;
+        progress_tick();
+        match result {
             Ok(body) => fetched.extend(
                 art(&body)
                     .into_iter()
@@ -371,7 +441,11 @@ async fn add_art(
         }
         known.extend(fetched);
     }
-    for game in lists.iter_mut().flat_map(|list| list.iter_mut()) {
+    for game in lists
+        .iter_mut()
+        .flat_map(|list| list.iter_mut())
+        .filter(|game| game.source == "steam")
+    {
         game.cover = known.get(&game.app_id).and_then(|art| art.cover.clone());
     }
     failure.map_or(Ok(()), Err)
@@ -400,17 +474,39 @@ pub async fn store_feed(
             return Ok(feed);
         }
     }
+    // One build at a time, so a burst of filter clicks cannot flood the stores.
+    let _turn = BUILD.lock().await;
+    let cached: Option<StoreFeed> = read(&path);
+    if !refresh {
+        if let Some(mut feed) = cached {
+            feed.stale = now.saturating_sub(feed.fetched_at) >= FRESH_MS;
+            return Ok(feed);
+        }
+    }
+    // Epic only lists free games, and for no genre in particular.
+    let epic = genre == "all" && mode == "all" && price != "paid";
+    let gog = others::gog_filters(&genre, &mode, &price).is_some();
+    progress_begin(&app, 10 + if gog { 5 } else { 0 } + u32::from(epic));
+    let _bar = Building;
     // Two pages of each, so that every view has plenty once owned games and
     // older releases are left out. New releases also reads the newest ones.
     let new_lists = [(POPULAR_NEW, 2), (NEWEST, 1)];
     let best = [(TOP_SELLERS, 2)];
     let reviewed = [(BEST_REVIEWED, 2)];
     let wished = [(WISHLISTED, 2)];
-    let (trending, released, rated, upcoming) = futures_util::join!(
+    let (trending, released, rated, upcoming, more, free) = futures_util::join!(
         gather(&state, &best, tag, &filters),
         gather(&state, &new_lists, tag, &filters),
         gather(&state, &reviewed, tag, &filters),
         gather(&state, &wished, tag, &filters),
+        others::gog_lists(&state, &genre, &mode, &price),
+        async {
+            if epic {
+                others::epic_free(&state).await
+            } else {
+                Default::default()
+            }
+        },
     );
     let fetched = async {
         let mut trending = trending?;
@@ -424,12 +520,22 @@ pub async fn store_feed(
         let mut upcoming = upcoming.unwrap_or_default();
         let mut lists = [&mut trending, &mut released, &mut rated, &mut upcoming];
         complete &= add_art(&state, &dir, &mut lists).await.is_ok();
+        // The other stores' games are spread through Steam's popularity order.
+        let (free_now, free_soon) = free;
         let feed = StoreFeed {
             fetched_at: now,
-            trending,
-            released,
-            rated,
-            upcoming,
+            trending: others::interleave(
+                trending,
+                free_now.into_iter().chain(more.trending).collect(),
+                3,
+            ),
+            released: others::interleave(released, more.released, 3),
+            rated: others::interleave(rated, more.rated, 3),
+            upcoming: others::interleave(
+                upcoming,
+                more.upcoming.into_iter().chain(free_soon).collect(),
+                3,
+            ),
             stale: false,
             warning: None,
         };
@@ -549,8 +655,12 @@ pub async fn store_recommendations(
             return Ok(cached.games.clone());
         }
     }
+    let _turn = BUILD.lock().await;
+    progress_begin(&app, 10);
+    let _bar = Building;
     let ids: Vec<_> = app_ids.iter().map(|id| json!({"appid": id})).collect();
     let input = json!({"ids":ids,"context":{"language":"english","country_code":"US"},"data_request":{"include_tag_count":20}});
+    state.providers.pace("store").await;
     let body = crate::providers::json_response(
         state
             .client
@@ -618,8 +728,12 @@ pub async fn store_search(
             return Ok(cached.games.clone());
         }
     }
-    let mut games = match search(&state, ("term", &term), tag, &filters, 0).await {
-        Ok(games) => games,
+    let (steam_games, gog_games) = futures_util::join!(
+        search(&state, ("term", &term), tag, &filters, 0),
+        others::gog_search(&state, &term, &genre, &mode, &price),
+    );
+    let mut games = match steam_games {
+        Ok(games) => others::interleave(games, gog_games, 3),
         Err(error) => return cached.map(|c| c.games).ok_or(error),
     };
     // Results are still useful without portrait art, but are not saved.

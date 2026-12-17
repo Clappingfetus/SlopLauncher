@@ -6,6 +6,8 @@
 
 - Fixed: play and install buttons on store pages, such as Steam's **Yes, Steam is installed**, now open the store's app. Only a store's own pages can do this, and only to show, install or play a game.
 - Ten more genres: Hack & Slash, Bullet Heaven, Idler, Action RPG, Dating Sim, Tower Defense, Character Action, Point & Click, Survival Horror and Arcade.
+- GOG games are mixed into the Store lists and search, and Epic's current and announced free games appear in Trending and Coming soon. Each card shows a small icon for its store. A game sold in more than one store is listed once, from your preferred store (Settings, Preferred platform). Epic's full catalog is not available without signing in, so only its free games are shown.
+- Stores are asked for one list at a time, more slowly, and a "Building your storefront" bar shows the progress, so Steam no longer limits the app while a cache is built. A limit now makes the app wait and try again.
 - Player and price filters are applied by Steam, so filtered lists are filled with matching games.
 - Lists, searches, recommendations and cover art are cached on this PC. A saved list opens at once and updates when it is more than six hours old.
 

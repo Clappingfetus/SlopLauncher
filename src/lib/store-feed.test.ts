@@ -1,6 +1,9 @@
 import { expect, test } from "vitest";
 import {
+  dedupeStores,
   ownedMatcher,
+  storeKey,
+  storePage,
   recentlyPlayedIds,
   recentlyReleased,
   stillUpcoming,
@@ -64,4 +67,46 @@ test("coming soon drops games that have already shipped", () => {
     "Q1 2027",
     "Coming soon",
   ]);
+});
+
+test("another store's numbering never counts as a Steam copy", () => {
+  const owned = ownedMatcher([
+    { title: "Old name", copies: [{ source: "steam", sourceId: "620" }] },
+  ] as Game[]);
+  expect(owned({ ...game(""), appId: 620, title: "Other", source: "gog" })).toBe(
+    false,
+  );
+  expect(storeKey({ ...game(""), source: "gog" })).toBe("gog:1");
+  expect(storeKey(game(""))).toBe("steam:1");
+});
+
+test("games open on their own store's page", () => {
+  expect(storePage({ ...game(""), appId: 620 })).toBe(
+    "https://store.steampowered.com/app/620/",
+  );
+  expect(
+    storePage({ ...game(""), source: "gog", url: "https://www.gog.com/en/game/x" }),
+  ).toBe("https://www.gog.com/en/game/x");
+});
+
+test("a game in two stores is listed once, from the preferred store", () => {
+  const named = (title: string, source: "steam" | "gog" | "epic", appId: number) => ({
+    ...game(""),
+    title,
+    source,
+    appId,
+  });
+  const games = [
+    named("Hades II", "steam", 1),
+    named("Cult of the Lamb™", "steam", 2),
+    named("HADES II", "gog", 3),
+    named("Cult of the Lamb", "epic", 4),
+    named("Only here", "gog", 5),
+  ];
+  const ids = (list: { appId: number }[]) => list.map((g) => g.appId);
+  expect(ids(dedupeStores(games, "gog"))).toEqual([3, 2, 5]);
+  expect(ids(dedupeStores(games, "epic"))).toEqual([1, 4, 5]);
+  // With no store preferred, Steam is, and a store with no copy keeps the first.
+  expect(ids(dedupeStores(games))).toEqual([1, 2, 5]);
+  expect(ids(dedupeStores(games, "itch"))).toEqual([1, 2, 5]);
 });

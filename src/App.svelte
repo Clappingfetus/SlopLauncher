@@ -4087,6 +4087,7 @@
         owned={ownedInStore}
         showOwned={!!settings.extras?.storeShowOwned}
         onshowowned={(storeShowOwned) => setExtras({ storeShowOwned })}
+        preferred={settings.preferredSource}
         onopen={openStorefront}
       />
     {:else if page === "settings"}

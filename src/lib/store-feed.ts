@@ -1,6 +1,6 @@
 import { steamId } from "./enrichment-identity";
 import { lastPlayedAt } from "./play-activity";
-import type { Game } from "./types";
+import type { Game, Source } from "./types";
 
 export interface StoreGame {
   appId: number;
@@ -9,6 +9,10 @@ export interface StoreGame {
   price: string | null;
   image: string;
   cover: string | null;
+  /** The store the game is from; Steam when not given. */
+  source?: "steam" | "gog" | "epic";
+  /** The game's page when it is not Steam's. */
+  url?: string;
 }
 export interface StoreFeed {
   fetchedAt: number;
@@ -91,7 +95,36 @@ export function ownedMatcher(games: Game[]) {
   }
   titles.delete("");
   return (game: StoreGame) =>
-    ids.has(game.appId) || titles.has(titleKey(game.title));
+    ((game.source ?? "steam") === "steam" && ids.has(game.appId)) ||
+    titles.has(titleKey(game.title));
+}
+
+/** One key per listing; the stores number their games separately. */
+export const storeKey = (game: StoreGame) =>
+  `${game.source ?? "steam"}:${game.appId}`;
+
+/**
+ * A game sold in more than one store is listed once, from the store the user
+ * prefers, or else from wherever it ranked first.
+ */
+export function dedupeStores(games: StoreGame[], preferred?: Source) {
+  const want = preferred ?? "steam";
+  const place = new Map<string, number>();
+  const kept: (StoreGame | null)[] = [];
+  for (const game of games) {
+    const key = titleKey(game.title);
+    const at = key ? place.get(key) : undefined;
+    if (at === undefined) {
+      if (key) place.set(key, kept.length);
+      kept.push(game);
+    } else if (
+      (game.source ?? "steam") === want &&
+      (kept[at]?.source ?? "steam") !== want
+    ) {
+      kept[at] = game;
+    }
+  }
+  return kept.filter((game): game is StoreGame => !!game);
 }
 
 const PLAYED = 15;
@@ -133,8 +166,8 @@ export interface StoreFilter {
   price: (typeof prices)[number][0];
 }
 
-export const storePage = (appId: number) =>
-  `https://store.steampowered.com/app/${appId}/`;
+export const storePage = (game: StoreGame) =>
+  game.url ?? `https://store.steampowered.com/app/${game.appId}/`;
 
 /** "Dec 11, 2026" as a time; NaN for "Q1 2027", "Coming soon" and the like. */
 export const exactDate = (released: string) =>

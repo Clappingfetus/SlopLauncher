@@ -494,6 +494,17 @@ export const clearArtworkWindow = (owner: unknown) =>
 export const artworkStats = () => artworkLoader.stats();
 export const failedArtwork = () => artworkCatalog.failed();
 
+/** Progress of the store lists being fetched, for the page's loading bar. */
+export async function listenStoreProgress(
+  update: (progress: { done: number; total: number; active: boolean }) => void,
+) {
+  if (!desktop) return () => {};
+  return listen<{ done: number; total: number; active: boolean }>(
+    "store-progress",
+    (event) => update(event.payload),
+  );
+}
+
 export async function listenArtworkDownloads(update: (delta: number) => void) {
   if (!desktop) return () => {};
   return listen<number>("artwork-download", (event) => {

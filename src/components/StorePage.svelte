@@ -1,19 +1,23 @@
 <script lang="ts">
   import { RotateCw, Search, Tag } from "@lucide/svelte";
   import { sourceIcons } from "../lib/source-icons";
+  import type { Source } from "../lib/types";
   import {
     desktop,
+    listenStoreProgress,
     storeFeed,
     storeRecommendations,
     storeSearch,
   } from "../lib/backend";
   import {
+    dedupeStores,
     genres,
     playerModes,
     prices,
     recentlyReleased,
     stillUpcoming,
     storefronts,
+    storeKey,
     storePage,
     type Genre,
     type StoreFeed,
@@ -29,6 +33,7 @@
     owned,
     showOwned,
     onshowowned,
+    preferred,
     onopen,
   }: {
     genre: Genre;
@@ -39,6 +44,8 @@
     owned: (game: StoreGame) => boolean;
     showOwned: boolean;
     onshowowned: (show: boolean) => void;
+    /** Where a game sold in several stores is listed from. */
+    preferred?: Source;
     onopen: (url: string) => void;
   } = $props();
 
@@ -77,9 +84,30 @@
     if (desktop) void load(value, within);
   });
 
-  // Steam applies the player and price filters; ownership is only known here.
+  // The stores apply the player and price filters; ownership and the
+  // preferred store are only known here.
   const visible = (games: StoreGame[]) =>
-    showOwned ? games : games.filter((game) => !owned(game));
+    dedupeStores(
+      showOwned ? games : games.filter((game) => !owned(game)),
+      preferred,
+    );
+
+  // Fetching a list takes a while, since the stores must not be asked too fast.
+  let building = $state<{ done: number; total: number } | null>(null);
+  $effect(() => {
+    if (!desktop) return;
+    let gone = false;
+    let stop = () => {};
+    void listenStoreProgress((progress) => {
+      building = progress.active
+        ? { done: progress.done, total: progress.total }
+        : null;
+    }).then((unlisten) => (gone ? unlisten() : (stop = unlisten)));
+    return () => {
+      gone = true;
+      stop();
+    };
+  });
   let filtered = $derived(filter.mode !== "all" || filter.price !== "all");
   let recommended = $state.raw<StoreGame[] | null>(null);
   let recommendedError = $state("");
@@ -143,7 +171,7 @@
             empty: searchError
               ? searchError
               : !results
-                ? "Searching Steam…"
+                ? "Searching…"
                 : results.length
                   ? "Every match is hidden by your filters or already owned."
                   : "No games match that search.",
@@ -200,6 +228,25 @@
 </script>
 
 <main class="store-page" aria-labelledby="store-title">
+  {#if building}<div class="store-building" role="status">
+      <span class="building-label"
+        >Building your storefront<span class="count"
+          >{building.done} of {building.total}</span
+        ></span
+      >
+      <span
+        class="building-track"
+        role="progressbar"
+        aria-label="Building your storefront"
+        aria-valuemin="0"
+        aria-valuemax={building.total}
+        aria-valuenow={building.done}
+        ><span
+          class="building-fill"
+          style:width="{Math.max(6, (building.done / Math.max(building.total, 1)) * 100)}%"
+        ></span></span
+      >
+    </div>{/if}
   <div class="store-fronts" role="group" aria-label="Browse a storefront">
     {#each storefronts as store (store.id)}<button
         data-store={store.id}
@@ -222,8 +269,8 @@
       type="search"
       bind:value={query}
       maxlength="80"
-      placeholder="Search Steam games"
-      aria-label="Search Steam games"
+      placeholder="Search Steam and GOG games"
+      aria-label="Search Steam and GOG games"
       onkeydown={(event) => {
         if (event.key === "Escape" && query) {
           event.stopPropagation();
@@ -319,8 +366,8 @@
       </h2>
       {#if section.games.length}
         <div class="store-grid">
-          {#each section.games.slice(0, limits[section.title] ?? PAGE) as game (game.appId)}
-            <button class="store-card" onclick={() => onopen(storePage(game.appId))}>
+          {#each section.games.slice(0, limits[section.title] ?? PAGE) as game (storeKey(game))}
+            <button class="store-card" onclick={() => onopen(storePage(game))}>
               <img
                 class:wide={!game.cover}
                 src={game.cover ?? game.image}
@@ -328,7 +375,23 @@
                 loading="lazy"
                 onerror={(event) => fallback(event, game)}
               />
-              <span class="store-name" title={game.title}>{game.title}</span>
+              <span class="store-title">
+                <span class="store-name" title={game.title}>{game.title}</span>
+                <img
+                  class="store-from"
+                  src={sourceIcons[game.source ?? "steam"]}
+                  alt={game.source === "gog"
+                    ? "GOG"
+                    : game.source === "epic"
+                      ? "Epic Games"
+                      : "Steam"}
+                  title={game.source === "gog"
+                    ? "GOG"
+                    : game.source === "epic"
+                      ? "Epic Games"
+                      : "Steam"}
+                />
+              </span>
               <span class="store-meta">
                 <span>{game.released || "Date to be announced"}</span>
                 {#if owned(game)}<span class="owned">In library</span>
@@ -351,7 +414,7 @@
     </section>
   {/each}
   {#if feed}<p class="store-source">
-      Lists and prices from the Steam store (US), updated {new Date(
+      Lists and prices from Steam, GOG and Epic Games (US), updated {new Date(
         feed.fetchedAt,
       ).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.
     </p>{/if}
@@ -364,6 +427,53 @@
     overflow: auto;
     scrollbar-width: thin;
     padding-bottom: 36px;
+  }
+  .store-building {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 0;
+    margin-bottom: 8px;
+    background: var(--bg, #0f1115);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .building-label {
+    display: flex;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .building-track {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .building-fill {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+    transition: width 0.5s ease;
+  }
+  :global(html.motion) .building-fill {
+    background: linear-gradient(
+      90deg,
+      var(--accent),
+      color-mix(in srgb, var(--accent) 45%, white),
+      var(--accent)
+    );
+    background-size: 200% 100%;
+    animation: building-shine 1.6s linear infinite;
+  }
+  @keyframes building-shine {
+    to {
+      background-position: -200% 0;
+    }
   }
   .store-toolbar {
     display: flex;
@@ -585,12 +695,29 @@
     display: block;
     margin: 12px auto 0;
   }
-  .store-name,
   .store-meta {
     padding-inline: 9px;
   }
-  .store-name {
+  .store-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 9px;
     margin: 7px 0 3px;
+  }
+  .store-card img.store-from {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    aspect-ratio: auto;
+    object-fit: contain;
+    background: none;
+    border-radius: 3px;
+    opacity: 0.85;
+  }
+  .store-name {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
