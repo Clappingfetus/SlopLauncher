@@ -10,6 +10,7 @@
     ManualMetadataScan,
   } from "./lib/metadata-scan";
   import { steamId } from "./lib/enrichment-identity";
+  import ConsoleMatch from "./components/ConsoleMatch.svelte";
   import RomDropDialog from "./components/RomDropDialog.svelte";
   import EmulationHub from "./components/EmulationHub.svelte";
   import type { RomFolder } from "./lib/rom-folders";
@@ -2417,6 +2418,23 @@
       if (busy === "metadata") busy = "";
     }
   });
+  // The selected game when every copy runs in an emulator on one console.
+  const consoleGame = $derived.by(() => {
+    const copy = selected && preferredCopy(selected);
+    return copy?.source === "emulated" && copy.emulation
+      ? { platform: copy.emulation.platform }
+      : undefined;
+  });
+  function pickConsoleMatch(id: number | undefined) {
+    const game = selected;
+    if (!game || game.metadataLocked || demoMode) return;
+    const next = { ...game.providerIds };
+    if (id === undefined) delete next.igdb;
+    else next.igdb = id;
+    updateGame(game.id, { providerIds: next });
+    notify(id === undefined ? "Back to automatic matching." : "Match saved. Details will refresh.");
+    closeModal();
+  }
   async function searchMetadata() {
     const query = metadataQuery.trim();
     if (
@@ -5802,6 +5820,18 @@
             Steam matching is unavailable while this game's metadata is locked.
           </p>
         {:else}
+          {#if consoleGame}
+            {#key selected?.id}<ConsoleMatch
+                title={selected?.title ?? ""}
+                platform={consoleGame.platform}
+                currentId={selected?.providerIds?.igdb}
+                configured={providers.igdbConfigured}
+                disabled={demoMode || !api.desktop}
+                onpick={(id) => pickConsoleMatch(id)}
+                onedit={() => openModal("emulation")}
+              />{/key}
+          {/if}
+          {#if !consoleGame}
           <p class="dialog-description">
             Choose the correct game to load its artwork, description, and
             screenshots. Your store copy stays the same.
@@ -5848,7 +5878,8 @@
               No matching games found. Try a shorter title or a different
               spelling.
             </p>{/if}
-          <details class="advanced-metadata">
+          {/if}
+          <details class="advanced-metadata" hidden={!!consoleGame}>
             <summary>Link by Steam app ID</summary>
             <label
               >Steam app ID<input

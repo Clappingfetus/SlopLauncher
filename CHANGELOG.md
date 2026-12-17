@@ -10,6 +10,8 @@
 - Each folder uses a profile that runs its system, which you can change. Folders without one point you to Get emulators.
 - Scan reads one folder or all of them and lists game names only, using just the file types that folder's emulator accepts. Pictures, manuals, data lists, saves, videos and loose disc pieces are left out, and games already in your library are marked.
 - Games on several discs ("Game (Disc 1)", "Game (Disc 2)", also Disk or CD) are listed once with their disc count and imported as a single game. SlopLauncher keeps one playlist for the discs in its own folder, so your ROM folders are never changed.
+- Fixing a wrong match after import: on an emulated game, Edit details now searches IGDB for that console and lets you pick the right game (or go back to automatic matching). A link there opens the emulator settings to change the title, system or game file. The RetroAchievements link and artwork pickers were already on the page.
+- Hovering a scanned game shows its file name, or the file names of all its discs.
 - Import every new game at once or tick the ones you want. Nothing is added until you choose.
 - Drop ROM files or game folders onto the Emulated view of your library. SlopLauncher cleans each title, guesses the system from the file type, and lets you confirm both before adding. If a system has no emulator yet, it sends you to set one up and offers the games again when you return.
 

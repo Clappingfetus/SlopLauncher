@@ -61,6 +61,10 @@
   const fresh = $derived(
     results.reduce((n, r) => n + r.rows.filter((x) => !x.inLibrary).length, 0),
   );
+  const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+  /** Hover text: the real file name, or every disc's file name. */
+  const hover = (r: Row) =>
+    r.discs?.length ? r.discs.map(fileName).join("\n") : fileName(r.path);
   const match = (r: Row) =>
     !filter.trim() || r.title.toLowerCase().includes(filter.trim().toLowerCase());
   const size = (n?: number) =>
@@ -228,7 +232,7 @@
           {#if r.open}
             <ul class="games">
               {#each r.rows.filter(match).slice(0, r.shown) as x (x.path)}
-                <li class:done={x.inLibrary}>
+                <li class:done={x.inLibrary} title={hover(x)}>
                   <label
                     ><input type="checkbox" bind:checked={x.pick} disabled={x.inLibrary} />
                     <span class="gt">{x.title}</span>

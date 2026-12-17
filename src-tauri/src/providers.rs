@@ -910,6 +910,37 @@ async fn steamgriddb(g: &Game, state: &AppState, c: &Credentials) -> Result<Resu
     ))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgdbMatch {
+    pub id: u64,
+    pub title: String,
+    pub year: Option<i64>,
+    pub platforms: Vec<String>,
+}
+/// Lists IGDB games for a title, limited to the game's console, so a wrong match can be replaced.
+#[tauri::command]
+pub async fn search_igdb_games(query: String, platform: String, state: State<'_, AppState>) -> Result<Vec<IgdbMatch>, String> {
+    let q = query.trim();
+    if q.len() < 2 || q.len() > 200 {
+        return Err("Enter a game title between 2 and 200 characters.".into());
+    }
+    let c = state.providers.credentials();
+    if c.igdb_client_id.is_empty() || c.igdb_client_secret.is_empty() {
+        return Err("Connect IGDB in Settings to search for matches.".into());
+    }
+    let filter = crate::emulation::platform_id(&platform).filter(|_| platform != "other").map(|id| format!("where platforms = ({id}); ")).unwrap_or_default();
+    let body = format!("search {}; fields id,name,first_release_date,platforms.name; {filter}limit 12;", json!(q));
+    let rows = igdb_query(&state, &c, "games", body).await?;
+    Ok(rows.as_array().into_iter().flatten().filter_map(|g| {
+        Some(IgdbMatch {
+            id: g["id"].as_u64()?,
+            title: g["name"].as_str()?.to_string(),
+            year: g["first_release_date"].as_i64().map(|t| 1970 + t / 31_556_952),
+            platforms: g["platforms"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str().map(String::from)).take(4).collect(),
+        })
+    }).collect())
+}
 #[tauri::command]
 pub async fn enrich_provider(
     game: Game,

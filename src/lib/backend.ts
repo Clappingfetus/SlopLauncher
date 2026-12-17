@@ -114,6 +114,13 @@ export async function scanRetroArchCores(
   if (!desktop) throw new Error("Scan cores in the desktop app.");
   return invoke("scan_retroarch_cores", { executable });
 }
+export async function searchIgdbGames(
+  query: string,
+  platform: ConsoleId,
+): Promise<{ id: number; title: string; year?: number; platforms: string[] }[]> {
+  if (!desktop) throw new Error("Search for matches in the desktop app.");
+  return invoke("search_igdb_games", { query, platform });
+}
 export async function openEmulatorSite(kind: string): Promise<void> {
   if (!desktop) throw new Error("Open emulator sites in the desktop app.");
   await invoke("open_emulator_site", { kind });

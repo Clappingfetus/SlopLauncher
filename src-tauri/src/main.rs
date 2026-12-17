@@ -1341,6 +1341,7 @@ fn main() {
             providers::provider_status,
             providers::save_provider_config,
             providers::enrich_provider,
+            providers::search_igdb_games,
             providers::test_provider,
             accounts::account_status,
             accounts::begin_account_login,
