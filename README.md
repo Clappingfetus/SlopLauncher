@@ -87,7 +87,7 @@ External data is cached and refreshed through a bounded background queue. New ga
 
 ## Getting started
 
-Download the Windows x64 executable from the [v0.13.4 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.2). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
+Download the Windows x64 executable from the [v0.13.4 release](https://github.com/Clappingfetus/SlopLauncher/releases/tag/v0.13.4). The executable is unsigned and requires Microsoft Edge WebView2 Runtime. The release includes the notes and SHA-256 checksum.
 
 Prefer to build from source? You will need:
 
