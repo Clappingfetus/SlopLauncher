@@ -182,10 +182,12 @@
     >
   </div>
   <ConnectionHelp service="emulators" />
+  <div class="emu-split" class:has-editor={editing}>
+   <div class="emu-list">
   {#if profiles.length}<ul>
       {#each profiles as profile (profile.id)}
         {@const gameCount = used(profile.id)}
-        <li>
+        <li class:active={editing && id === profile.id}>
           <div>
             <strong>{profile.name}</strong><span
               >{consoleName(profile.platform)} · {gameCount} games</span
@@ -206,9 +208,11 @@
             onclick={() => remove(profile.id)}><Trash2 size={14} /></button
           >
         </li>{/each}
-    </ul>{:else if !editing}<p class="field-hint">
-      Add a profile, then choose Emulated game under Add game.
+    </ul>{:else}<p class="field-hint">
+      No profiles yet. Add one, then choose Emulated game under Add game.
     </p>{/if}
+   </div>
+   <div class="emu-detail">
   {#if editing}<form class="emulator-editor" onsubmit={save}>
       <fieldset disabled={busy || disabled}>
         <label
@@ -358,18 +362,117 @@
           ><button class="primary-button" disabled={busy}>Save profile</button>
         </div>
       </fieldset>
-    </form>{/if}
+    </form>{:else}<div class="emu-empty">
+      <strong>{profiles.length ? "Pick a profile to edit" : "No emulator profiles yet"}</strong>
+      <p>
+        {profiles.length
+          ? "Select a profile on the left, or add a new one."
+          : "A profile tells SlopLauncher which emulator opens a console's games."}
+      </p>
+      <ul>
+        <li>Choose a console, then a ready-made emulator preset.</li>
+        <li>Use Custom emulator for anything else, with your own arguments.</li>
+        <li>One custom emulator can serve several consoles.</li>
+      </ul>
+    </div>{/if}
+   </div>
+  </div>
   {#if error}<p class="form-error" role="alert">{error}</p>{/if}
 </section>
 
 <style>
+  .emu-split {
+    display: grid;
+    grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+    margin-top: 14px;
+  }
+  .emu-list ul {
+    margin-top: 0;
+  }
+  .emu-list li {
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+  }
+  .emu-list li > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .emu-list li strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .emu-list li span {
+    font-size: 11px;
+    color: var(--faint);
+  }
+  .emu-list li.active {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .emu-detail {
+    min-width: 0;
+    padding: 4px 22px 18px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    min-height: 180px;
+  }
+  .emu-detail :global(.emulator-editor) {
+    border: 0 !important;
+    background: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .emu-detail form fieldset {
+    margin-top: 14px;
+  }
+  .emu-empty {
+    padding: 22px 0;
+  }
+  .emu-empty strong {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .emu-empty ul {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    display: grid;
+    gap: 6px;
+  }
+  .emu-empty li {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  @media (max-width: 900px) {
+    .emu-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   form fieldset {
     display: grid;
-    gap: 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
     border: 0;
     padding: 0;
     margin: 18px 0 0;
     min-width: 0;
+  }
+  form fieldset > :is(.also-runs, .field-hint, details, .editor-actions, label:has(.input-with-button)) {
+    grid-column: 1 / -1;
+  }
+  @media (max-width: 1250px) {
+    form fieldset {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   form fieldset > label,
   form details label {

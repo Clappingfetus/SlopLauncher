@@ -3235,3 +3235,16 @@ dialog.grouping-dialog { width: 980px; max-width: calc(100vw - 40px); }
   .settings-layout{flex:none}
   .settings-content{height:auto;overflow:visible}
 }
+
+/* Settings pass 2: use the width — main column plus a sticky information rail */
+.settings-layout{max-width:1500px}
+.settings-page-heading{max-width:1500px}
+.settings-content{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start;padding-right:8px}
+.settings-content.no-rail{grid-template-columns:minmax(0,1fr)}
+.settings-main{min-width:0}
+.settings-main>.settings-panel{max-width:none}
+.settings-rail{position:sticky;top:0;min-width:0}
+@media (max-width:1250px){
+  .settings-content{grid-template-columns:minmax(0,1fr)}
+  .settings-rail{display:none}
+}

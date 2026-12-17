@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.14.1 · December 17, 2026
+
+### Settings
+
+- Settings makes use of the full window width. A side panel sits beside each section: a live preview of your theme, cover size and spacing in Appearance; games, installed, favorites and per-store counts plus sync and cover status in Library; your data and what a backup holds in Desktop & data; and which connections are active in Accounts & keys.
+- Emulation shows your profiles in a list next to the profile editor, so adding or editing a profile no longer pushes the page down. The editor fits fields into two columns.
+
+[Compare v0.14.0 and v0.14.1](https://github.com/Clappingfetus/SlopLauncher/compare/v0.14.0...v0.14.1).
+
 ## v0.14.0 · December 17, 2026
 
 ### Settings

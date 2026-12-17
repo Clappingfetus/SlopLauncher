@@ -10,6 +10,7 @@
     ManualMetadataScan,
   } from "./lib/metadata-scan";
   import { steamId } from "./lib/enrichment-identity";
+  import SettingsRail from "./components/SettingsRail.svelte";
   import PlayActivity from "./components/PlayActivity.svelte";
   import { applySteamHistory, type ActivitySource } from "./lib/play-activity";
   import ReviewRatings from "./components/ReviewRatings.svelte";
@@ -4139,7 +4140,8 @@
               <div><strong>SlopLauncher {appVersion}</strong><small>Stored on your PC</small></div>
             </div>
           </nav>
-          <div class="settings-content">
+          <div class="settings-content" class:no-rail={settingsTab === "emulation"}>
+           <div class="settings-main">
             {#if settingsTab === "appearance"}
               <section class="settings-panel" aria-label="Appearance">
                 <header class="settings-panel-head"><h2>Appearance</h2><p>Make the launcher look and feel the way you like.</p></header>
@@ -4439,6 +4441,20 @@
               />
               </section>
             {/if}
+           </div>
+           {#if settingsTab !== "emulation"}<aside class="settings-rail" aria-label="Details">
+              <SettingsRail
+                tab={settingsTab}
+                games={presentedGames}
+                {providers}
+                theme={settings.theme}
+                coverSize={settings.coverSize}
+                compact={!settings.comfortableLibrary}
+                syncHours={settings.librarySyncHours ?? 6}
+                banished={banishedGroups.length}
+                profiles={(settings.emulators ?? []).length}
+              />
+            </aside>{/if}
           </div>
         </div>
       </main>
