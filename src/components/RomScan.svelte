@@ -104,7 +104,10 @@
   function setAll(r: Result, on: boolean) {
     for (const x of r.rows) if (!x.inLibrary && match(x)) x.pick = on;
   }
-  async function run(onlyPicked: boolean) {
+  function setEvery(on: boolean) {
+    for (const r of results) setAll(r, on);
+  }
+  async function run() {
     if (importing || scanning || disabled) return;
     importing = true;
     error = message = "";
@@ -114,7 +117,7 @@
     try {
       await prepare();
       for (const r of results) {
-        const rows = r.rows.filter((x) => !x.inLibrary && (!onlyPicked || x.pick));
+        const rows = r.rows.filter((x) => !x.inLibrary && x.pick);
         if (!rows.length) continue;
         const res = await onimport(
           rows.map((x) => ({ title: x.title, path: x.path, discs: x.discs })),
@@ -206,11 +209,10 @@
       <div class="bar">
         <input type="search" aria-label="Filter scanned games" placeholder="Filter games" bind:value={filter} />
         <span>{picked} selected · {fresh} new</span>
-        <button class="secondary-button" disabled={importing || !!scanning || !picked} onclick={() => run(true)}
+        <button class="text-button" disabled={importing || !!scanning || !fresh} onclick={() => setEvery(true)}>Select all</button>
+        <button class="text-button" disabled={!picked} onclick={() => setEvery(false)}>Clear</button>
+        <button class="primary-button" disabled={importing || !!scanning || !picked} onclick={() => run()}
           ><Download size={14} />Import selected ({picked})</button
-        >
-        <button class="primary-button" disabled={importing || !!scanning || !fresh} onclick={() => run(false)}
-          >Import all {fresh} new</button
         >
       </div>
       {#each results as r (r.folder.id)}

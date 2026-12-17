@@ -3,6 +3,7 @@
   import EmulatorFinder from "./EmulatorFinder.svelte";
   import RetroArchSetup from "./RetroArchSetup.svelte";
   import RomFolders from "./RomFolders.svelte";
+  import EmulatedLibrary from "./EmulatedLibrary.svelte";
   import RomScan from "./RomScan.svelte";
   import type { Game } from "../lib/types";
   import type { EmulatorProfile } from "../lib/emulation";
@@ -16,6 +17,7 @@
     onfolders,
     prepare,
     onimport,
+    onremove,
   }: {
     profiles: EmulatorProfile[];
     games: Game[];
@@ -29,8 +31,9 @@
       profileId: string,
       platform: RomFolder["platform"],
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;
+    onremove: (ids: string[]) => void;
   } = $props();
-  type Tab = "emulators" | "get" | "retroarch" | "folders" | "scan";
+  type Tab = "emulators" | "get" | "retroarch" | "folders" | "scan" | "library";
   let tab = $state<Tab>("emulators");
   let picked = $state("");
   const tabs = $derived([
@@ -39,6 +42,7 @@
     ["retroarch", "RetroArch Setup", profiles.filter((p) => p.kind === "retroarch").length],
     ["folders", "ROM folders", folders.length],
     ["scan", "Scan", 0],
+    ["library", "Imported games", games.filter((g) => g.copies.length && g.copies.every((c) => c.source === "emulated")).length],
   ] as [Tab, string, number][]);
 </script>
 
@@ -70,6 +74,9 @@
       onchange={onfolders}
       ongetemulators={() => (tab = "get")}
     />
+  </div>
+  <div hidden={tab !== "library"}>
+    <EmulatedLibrary {games} {disabled} {onremove} />
   </div>
   <div hidden={tab !== "scan"}>
     <RomScan

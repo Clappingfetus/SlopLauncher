@@ -1723,6 +1723,37 @@
     }
     closeModal();
   }
+  /** Removes imported emulated games from the library only, with undo. Game files stay on disk. */
+  function removeEmulatedGames(ids: string[]) {
+    if (demoMode) return;
+    const drop = new Set(
+      ids.filter((id) =>
+        gameIndex.get(id)?.copies.every((c) => c.source === "emulated"),
+      ),
+    );
+    if (!drop.size) return;
+    const removed = games.filter((g) => drop.has(g.id));
+    const collectionsBefore = settings.collections;
+    if (settings.collections)
+      for (const id of drop)
+        settings.collections = withoutGame(settings.collections, id);
+    games = games.filter((g) => !drop.has(g.id));
+    if (selectedId && drop.has(selectedId)) {
+      selectedId = null;
+      window.history.replaceState({}, "");
+    }
+    persist();
+    notify(
+      `${removed.length} ${removed.length === 1 ? "game" : "games"} removed from the library. Game files were kept.`,
+      false,
+      () => {
+        const present = new Set(games.map((g) => g.id));
+        games = [...games, ...removed.filter((g) => !present.has(g.id))];
+        if (collectionsBefore) settings.collections = collectionsBefore;
+        persist();
+      },
+    );
+  }
   function removeManualGame() {
     if (
       !selected ||
@@ -4586,6 +4617,7 @@
                 onfolders={saveRomFolders}
                 prepare={prepareEmulation}
                 onimport={importRomBatch}
+                onremove={removeEmulatedGames}
               />
               </section>
             {/if}
