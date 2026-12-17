@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.13.2 · December 16, 2026
+
+### Store
+
+- Fixed: play and install buttons on store pages, such as Steam's **Yes, Steam is installed**, now open the store's app. Only a store's own pages can do this, and only to show, install or play a game.
+- Player and price filters are applied by Steam, so filtered lists are filled with matching games.
+- Lists, searches, recommendations and cover art are cached on this PC. A saved list opens at once and updates when it is more than six hours old.
+
+[Compare v0.13.1 and v0.13.2](https://github.com/Clappingfetus/SlopLauncher/compare/v0.13.1...v0.13.2).
+
 ## v0.13.1 · December 16, 2026
 
 ### Store

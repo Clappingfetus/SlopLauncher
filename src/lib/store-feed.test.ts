@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  matchesFilter,
   ownedMatcher,
   recentlyPlayedIds,
   recentlyReleased,
@@ -15,8 +14,6 @@ const game = (released: string) => ({
   price: null,
   image: "",
   cover: null,
-  modes: [] as number[],
-  free: false,
 });
 const now = Date.parse("Dec 15, 2026");
 const list = [
@@ -44,18 +41,6 @@ test("owned games match by Steam ID or by title from any store", () => {
   expect(owned({ ...game(""), appId: 620, title: "Portal 2" })).toBe(true);
   expect(owned({ ...game(""), appId: 9, title: "HADES II™" })).toBe(true);
   expect(owned({ ...game(""), appId: 9, title: "Hades" })).toBe(false);
-});
-
-test("player mode and price filters combine", () => {
-  const solo = { ...game(""), modes: [2], price: "$9.99" };
-  const mmo = { ...game(""), modes: [1, 20], free: true };
-  const pick = (mode: any, price: any) =>
-    [solo, mmo].filter((g) => matchesFilter(g, { mode, price }));
-  expect(pick("all", "all")).toEqual([solo, mmo]);
-  expect(pick("single", "all")).toEqual([solo]);
-  expect(pick("multi", "free")).toEqual([mmo]);
-  expect(pick("mmo", "paid")).toEqual([]);
-  expect(pick("all", "paid")).toEqual([solo]);
 });
 
 test("recommendations wait for 15 played games and use the latest", () => {

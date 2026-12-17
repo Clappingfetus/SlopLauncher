@@ -9,9 +9,6 @@ export interface StoreGame {
   price: string | null;
   image: string;
   cover: string | null;
-  /** Steam's player category IDs. */
-  modes: number[];
-  free: boolean;
 }
 export interface StoreFeed {
   fetchedAt: number;
@@ -19,6 +16,8 @@ export interface StoreFeed {
   released: StoreGame[];
   rated: StoreGame[];
   upcoming: StoreGame[];
+  /** A saved copy that is due for a new one. */
+  stale: boolean;
   warning?: string;
 }
 
@@ -109,10 +108,10 @@ export function recentlyPlayedIds(games: Game[]) {
 }
 
 export const playerModes = [
-  ["all", "Show All", 0],
-  ["single", "Single-player", 2],
-  ["multi", "Multi-player", 1],
-  ["mmo", "MMO", 20],
+  ["all", "Show All"],
+  ["single", "Single-player"],
+  ["multi", "Multi-player"],
+  ["mmo", "MMO"],
 ] as const;
 export const prices = [
   ["all", "Any price"],
@@ -122,14 +121,6 @@ export const prices = [
 export interface StoreFilter {
   mode: (typeof playerModes)[number][0];
   price: (typeof prices)[number][0];
-}
-
-export function matchesFilter(game: StoreGame, filter: StoreFilter) {
-  const category = playerModes.find(([id]) => id === filter.mode)?.[2];
-  if (category && !game.modes.includes(category)) return false;
-  if (filter.price === "all") return true;
-  const free = game.free || game.price === "Free";
-  return free === (filter.price === "free");
 }
 
 export const storePage = (appId: number) =>

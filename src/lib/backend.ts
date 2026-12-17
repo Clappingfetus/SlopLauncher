@@ -14,7 +14,7 @@ import {
   type ArtworkCatalogRecord,
 } from "./artwork-catalog";
 import { listen } from "@tauri-apps/api/event";
-import type { StoreFeed, StoreGame } from "./store-feed";
+import type { StoreFeed, StoreFilter, StoreGame } from "./store-feed";
 import { currentResult } from "./enrichment-identity";
 import { invoke, isTauri, convertFileSrc } from "@tauri-apps/api/core";
 import {
@@ -183,12 +183,22 @@ export const placeWebPage = (bounds: WebPageBounds, visible: boolean) =>
 export const webPageAction = (
   action: "back" | "forward" | "reload" | "external" | "close",
 ) => webPage("web_page_action", { action });
-export const storeFeed = (genre: string, refresh: boolean) =>
-  invoke<StoreFeed>("store_feed", { genre, refresh });
-export const storeRecommendations = (appIds: number[], refresh: boolean) =>
-  invoke<StoreGame[]>("store_recommendations", { appIds, refresh });
-export const storeSearch = (term: string, genre: string) =>
-  invoke<StoreGame[]>("store_search", { term, genre });
+export const storeFeed = (
+  genre: string,
+  filter: StoreFilter,
+  refresh: boolean,
+) => invoke<StoreFeed>("store_feed", { genre, ...filter, refresh });
+export const storeRecommendations = (
+  appIds: number[],
+  filter: StoreFilter,
+  refresh: boolean,
+) =>
+  invoke<StoreGame[]>("store_recommendations", { appIds, ...filter, refresh });
+export const storeSearch = (
+  term: string,
+  genre: string,
+  filter: StoreFilter,
+) => invoke<StoreGame[]>("store_search", { term, genre, ...filter });
 export async function checkInstallations(
   copies: { gameId: string; copyId: string }[],
 ): Promise<{ gameId: string; copy: Copy }[]> {

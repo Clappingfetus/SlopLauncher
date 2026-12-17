@@ -9,7 +9,6 @@
   } from "../lib/backend";
   import {
     genres,
-    matchesFilter,
     playerModes,
     prices,
     recentlyReleased,
@@ -51,13 +50,19 @@
   const PAGE = 30;
   let limits = $state<Record<string, number>>({});
 
-  async function load(value: Genre, refresh = false) {
+  async function load(value: Genre, within: StoreFilter, refresh = false) {
     const current = ++request;
     loading = true;
     error = "";
     try {
-      const next = await storeFeed(value, refresh);
-      if (current === request) feed = next;
+      let next = await storeFeed(value, within, refresh);
+      if (current !== request) return;
+      feed = next;
+      // A saved copy shows at once, then is replaced if it was due.
+      if (next.stale) {
+        next = await storeFeed(value, within, true);
+        if (current === request) feed = next;
+      }
     } catch (cause) {
       if (current === request) error = String(cause);
     } finally {
@@ -66,15 +71,15 @@
   }
   $effect(() => {
     const value = genre;
+    const within = filter;
     feed = null;
     limits = {};
-    if (desktop) void load(value);
+    if (desktop) void load(value, within);
   });
 
+  // Steam applies the player and price filters; ownership is only known here.
   const visible = (games: StoreGame[]) =>
-    games.filter(
-      (game) => (showOwned || !owned(game)) && matchesFilter(game, filter),
-    );
+    showOwned ? games : games.filter((game) => !owned(game));
   let filtered = $derived(filter.mode !== "all" || filter.price !== "all");
   let recommended = $state.raw<StoreGame[] | null>(null);
   let recommendedError = $state("");
@@ -85,6 +90,7 @@
     try {
       const next = await storeRecommendations(
         ids.split(",").map(Number),
+        filter,
         refresh,
       );
       if (current === recommendRequest) recommended = next;
@@ -94,6 +100,7 @@
   }
   $effect(() => {
     const ids = played;
+    filter;
     recommended = null;
     recommendRequest++;
     if (ids && desktop) void recommend(ids);
@@ -108,6 +115,7 @@
   $effect(() => {
     const value = term;
     const within = genre;
+    const matching = filter;
     retries;
     const current = ++searchRequest;
     results = null;
@@ -115,7 +123,7 @@
     if (!value || !desktop) return;
     const timer = setTimeout(async () => {
       try {
-        const next = await storeSearch(value, within);
+        const next = await storeSearch(value, within, matching);
         if (current === searchRequest) results = next;
       } catch (cause) {
         if (current === searchRequest) searchError = String(cause);
@@ -238,7 +246,7 @@
         title="Refresh store lists"
         disabled={loading}
         onclick={() => {
-          void load(genre, true);
+          void load(genre, filter, true);
           if (played) void recommend(played, true);
         }}
         ><RotateCw size={15} class={loading ? "spin" : ""} /></button
@@ -250,7 +258,7 @@
   {:else if error || feed?.warning}
     <p class="store-note" role="alert">
       {feed ? `Showing the last saved list. ${feed.warning ?? error}` : error}
-      <button class="text-button" onclick={() => load(genre, true)}
+      <button class="text-button" onclick={() => load(genre, filter, true)}
         >Try again</button
       >
     </p>
@@ -258,7 +266,7 @@
     <p class="store-note" role="status">Loading games…</p>
   {/if}
 
-  {#if sections.length}<div class="store-filters">
+  {#if desktop}<div class="store-filters">
       <div class="segments" role="group" aria-label="Players">
         {#each playerModes as [id, label] (id)}<button
             class:active={filter.mode === id}
@@ -273,8 +281,8 @@
             onclick={() => (filter = { ...filter, price: id })}>{label}</button
           >{/each}
       </div>
-    </div>
-    <div class="store-bar">
+    </div>{/if}
+  {#if sections.length}<div class="store-bar">
       <div class="store-jump" role="group" aria-label="Store sections" class:hidden={!!term}>
         {#each sections as section (section.title)}<button
             class="text-button"

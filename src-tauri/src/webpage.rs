@@ -4,7 +4,11 @@
 //! capability names it, Tauri rejects remote origins, `main` rejects every
 //! non-main webview, and it cannot navigate to the app's own local hosts.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc, Mutex,
+};
+use std::time::{Duration, Instant};
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl,
@@ -34,6 +38,66 @@ fn browsable(url: &Url) -> bool {
         && host != "[::1]"
 }
 
+/// The launcher link a store page may hand to Windows. Only a store's own
+/// pages can ask its launcher, and only to show, install or play a game:
+/// these protocols can also uninstall or pass launch arguments.
+fn launcher_link(link: &Url, page: &Url) -> bool {
+    let host = page.host_str().unwrap_or_default();
+    let on = |domain: &str| {
+        page.scheme() == "https" && (host == domain || host.ends_with(&format!(".{domain}")))
+    };
+    let action = link.host_str().unwrap_or_default();
+    let path = link.path().trim_matches('/');
+    let number = !path.is_empty() && path.bytes().all(|b| b.is_ascii_digit());
+    match link.scheme() {
+        "steam" if on("steampowered.com") || on("steamcommunity.com") => match action {
+            "run" | "rungameid" | "install" | "store" => number && link.query().is_none(),
+            // "Open in Desktop App" shows the same page in Steam.
+            "openurl" => ["https://store.steampowered.com/", "https://steamcommunity.com/"]
+                .iter()
+                .any(|site| path.starts_with(site)),
+            _ => false,
+        },
+        "com.epicgames.launcher" => on("epicgames.com") && matches!(action, "store" | "apps"),
+        "goggalaxy" => on("gog.com") && action.eq_ignore_ascii_case("openGameView"),
+        "itch" => on("itch.io") && matches!(action, "games" | "install"),
+        _ => false,
+    }
+}
+
+/// Watches one web page: remembers where it is and passes its launcher links on.
+#[derive(Clone)]
+struct Visit {
+    page: Arc<Mutex<Url>>,
+    handed: Arc<Mutex<Option<Instant>>>,
+}
+
+impl Visit {
+    /// Whether the web view itself should follow the link.
+    fn follow(&self, url: &Url) -> bool {
+        let Ok(mut page) = self.page.lock() else {
+            return false;
+        };
+        if browsable(url) {
+            if url.scheme() == "https" {
+                *page = url.clone();
+            }
+            return true;
+        }
+        if launcher_link(url, &page) {
+            if let Ok(mut handed) = self.handed.lock() {
+                // A script must not be able to flood Windows with requests.
+                if handed.is_none_or(|at| at.elapsed() > Duration::from_secs(2)) {
+                    *handed = Some(Instant::now());
+                    let link = url.to_string();
+                    std::thread::spawn(move || crate::open_uri(&link));
+                }
+            }
+        }
+        false
+    }
+}
+
 fn pages(app: &AppHandle) -> Vec<Webview> {
     app.webviews()
         .into_iter()
@@ -57,11 +121,16 @@ pub async fn open_web_page(url: String, bounds: Bounds, app: AppHandle) -> Resul
     let label = format!("{PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let popups = app.clone();
     let popup_label = label.clone();
+    let visit = Visit {
+        page: Arc::new(Mutex::new(url.clone())),
+        handed: Arc::default(),
+    };
+    let popup_visit = visit.clone();
     let builder = WebviewBuilder::new(label, WebviewUrl::External(url))
-        .on_navigation(browsable)
+        .on_navigation(move |url| visit.follow(url))
         // Links that ask for a new window stay in this page.
         .on_new_window(move |url, _| {
-            if browsable(&url) {
+            if popup_visit.follow(&url) {
                 if let Some(view) = popups.get_webview(&popup_label) {
                     let _ = view.navigate(url);
                 }
@@ -123,6 +192,39 @@ pub async fn web_page_action(action: String, app: AppHandle) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_stores_own_pages_can_ask_its_launcher_and_only_safely() {
+        let allowed = |link: &str, page: &str| {
+            launcher_link(&Url::parse(link).unwrap(), &Url::parse(page).unwrap())
+        };
+        let steam = "https://store.steampowered.com/app/1/";
+        for link in [
+            "steam://run/4575010",
+            "steam://install/620/",
+            "steam://openurl/https://store.steampowered.com/app/620/",
+        ] {
+            assert!(allowed(link, steam), "{link}");
+            assert!(!allowed(link, "https://example.com/"), "{link}");
+            assert!(!allowed(link, "https://notsteampowered.com/"), "{link}");
+        }
+        for link in [
+            "steam://uninstall/620",
+            "steam://run/620//-novid",
+            "steam://run/620?x=1",
+            "steam://openurl/https://example.com/",
+            "steam://exit",
+            "file:///C:/secret",
+        ] {
+            assert!(!allowed(link, steam), "{link}");
+        }
+        assert!(allowed(
+            "com.epicgames.launcher://store/product/x",
+            "https://store.epicgames.com/p/x"
+        ));
+        assert!(allowed("goggalaxy://openGameView/12", "https://www.gog.com/game/x"));
+        assert!(allowed("itch://games/12", "https://maker.itch.io/game"));
+        assert!(!allowed("itch://games/12", steam));
+    }
     #[test]
     fn pages_browse_https_but_never_local_or_app_origins() {
         for url in ["about:blank", "https://howlongtobeat.com/game/1", "https://login.example.com/"] {

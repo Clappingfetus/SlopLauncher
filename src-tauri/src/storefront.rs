@@ -1,15 +1,22 @@
 //! New and upcoming popular games for the Store page, from Steam's public store
-//! search. No key or account is involved.
+//! search. No key or account is involved. What it returns is cached on disk so
+//! later visits open at once.
 use crate::AppState;
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Mutex,
 };
 use tauri::{AppHandle, Manager};
 
 const FRESH_MS: u64 = 6 * 60 * 60_000;
+/// Portrait art rarely changes, so it is asked for again only weekly.
+const ART_FRESH_MS: u64 = 7 * 24 * 60 * 60_000;
+const SAVED_SEARCHES: usize = 200;
+static ART: Mutex<()> = Mutex::new(());
 
 /// Steam's store tag for each genre offered on the page.
 fn tag(genre: &str) -> Option<Option<u32>> {
@@ -60,11 +67,6 @@ pub struct StoreGame {
     /// Portrait library art, when Steam publishes it.
     #[serde(default)]
     cover: Option<String>,
-    /// Steam's player categories: 2 single-player, 1 multi-player, 20 MMO.
-    #[serde(default)]
-    modes: Vec<u32>,
-    #[serde(default)]
-    free: bool,
     /// Steam's top tags for the listing, used to rank recommendations.
     #[serde(skip)]
     tags: Vec<u32>,
@@ -78,6 +80,9 @@ pub struct StoreFeed {
     released: Vec<StoreGame>,
     rated: Vec<StoreGame>,
     upcoming: Vec<StoreGame>,
+    /// A saved copy old enough that the page should ask for a new one.
+    #[serde(default, skip_deserializing)]
+    stale: bool,
     /// Set when a refresh failed and an older copy is being shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     warning: Option<String>,
@@ -121,8 +126,6 @@ fn parse(html: &str) -> Vec<StoreGame> {
                 price: field(row, r#"discount_final_price[^"]*">([^<]*)<"#),
                 image,
                 cover: None,
-                modes: Vec::new(),
-                free: false,
                 tags: field(row, r#"data-ds-tagids="\[([\d,]*)\]""#)
                     .map(|ids| ids.split(',').filter_map(|id| id.parse().ok()).collect())
                     .unwrap_or_default(),
@@ -134,11 +137,36 @@ fn parse(html: &str) -> Vec<StoreGame> {
 /// A store search parameter that picks which list comes back.
 type List<'a> = (&'a str, &'a str);
 const TOP_SELLERS: List<'static> = ("filter", "topsellers");
+const POPULAR_NEW: List<'static> = ("filter", "popularnew");
+const WISHLISTED: List<'static> = ("filter", "popularwishlist");
+const BEST_REVIEWED: List<'static> = ("sort_by", "Reviews_DESC");
+const NEWEST: List<'static> = ("sort_by", "Released_DESC");
+
+/// The player mode and price filters, applied by Steam so each list is filled
+/// with matches instead of being cut down afterwards.
+fn filters(mode: &str, price: &str) -> Option<Vec<List<'static>>> {
+    let mut query = Vec::new();
+    match mode {
+        "all" => {}
+        "single" => query.push(("category2", "2")),
+        "multi" => query.push(("category2", "1")),
+        "mmo" => query.push(("category2", "20")),
+        _ => return None,
+    }
+    match price {
+        "all" => {}
+        "free" => query.push(("maxprice", "free")),
+        "paid" => query.push(("hidef2p", "1")),
+        _ => return None,
+    }
+    Some(query)
+}
 
 async fn search(
     state: &AppState,
     list: List<'_>,
     tag: Option<u32>,
+    filters: &[List<'static>],
     start: u32,
 ) -> Result<Vec<StoreGame>, String> {
     let tag = tag.map(|t| t.to_string());
@@ -155,6 +183,7 @@ async fn search(
     if let Some(tag) = &tag {
         query.push(("tags", tag));
     }
+    query.extend_from_slice(filters);
     state.providers.pace("store").await;
     let response = state
         .client
@@ -173,8 +202,9 @@ async fn search(
         .await
         .map_err(|_| "Steam returned an unreadable store list.")?;
     let games = parse(body["results_html"].as_str().unwrap_or_default());
-    // No match is an ordinary answer to a typed search, unlike an empty chart.
-    if games.is_empty() && list.0 != "term" {
+    // Nothing matching a search or a filter is an ordinary answer; an empty
+    // unfiltered chart is not.
+    if games.is_empty() && list.0 != "term" && filters.is_empty() {
         return Err("Steam returned no games for this list.".into());
     }
     Ok(games)
@@ -186,12 +216,13 @@ async fn gather(
     state: &AppState,
     lists: &[(List<'_>, u32)],
     tag: Option<u32>,
+    filters: &[List<'static>],
 ) -> Result<Vec<StoreGame>, String> {
     let mut games = Vec::new();
     let mut seen = HashSet::new();
     for (index, (list, pages)) in lists.iter().enumerate() {
         for page in 0..*pages {
-            match search(state, *list, tag, page * 100).await {
+            match search(state, *list, tag, filters, page * 100).await {
                 Ok(found) => games.extend(found.into_iter().filter(|g| seen.insert(g.app_id))),
                 Err(error) if index == 0 && page == 0 => return Err(error),
                 // A short genre runs out of pages, or Steam asks us to slow down.
@@ -202,15 +233,9 @@ async fn gather(
     Ok(games)
 }
 
-#[derive(Default)]
-struct Details {
-    /// Newer games keep portrait art under a hashed path only the catalog knows.
-    cover: Option<String>,
-    modes: Vec<u32>,
-    free: bool,
-}
-
-fn details(body: &Value) -> HashMap<u32, Details> {
+/// Portrait art by app ID. Newer games keep it under a hashed path only the
+/// catalog knows.
+fn art(body: &Value) -> HashMap<u32, Option<String>> {
     body["response"]["store_items"]
         .as_array()
         .into_iter()
@@ -228,101 +253,183 @@ fn details(body: &Value) -> HashMap<u32, Details> {
                     )
                 })
                 .filter(|url| crate::artwork::allowed_url(url));
-            let modes = item["categories"]["supported_player_categoryids"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|id| u32::try_from(id.as_u64()?).ok())
-                .collect();
-            let free = item["is_free"].as_bool().unwrap_or(false);
-            Some((app_id, Details { cover, modes, free }))
+            Some((app_id, cover))
         })
         .collect()
 }
 
-async fn add_details(state: &AppState, games: &mut [StoreGame]) -> Result<(), String> {
-    for batch in games.chunks_mut(100) {
-        let ids: Vec<_> = batch.iter().map(|g| json!({"appid": g.app_id})).collect();
+fn now() -> u64 {
+    crate::now()
+}
+
+fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// Written beside and renamed, so a reader never sees half a file. A failed
+/// write only costs a refetch next time.
+fn write<T: Serialize>(path: &Path, value: &T) {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let partial = path.with_extension(format!("{next}.part"));
+    if let Ok(bytes) = serde_json::to_vec(value) {
+        if std::fs::write(&partial, bytes).is_ok() && std::fs::rename(&partial, path).is_err() {
+            let _ = std::fs::remove_file(&partial);
+        }
+    }
+}
+
+fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("store-cache");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Keeps the newest saved searches; every other file has a fixed set of names.
+fn prune_searches(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut found: Vec<_> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("search-"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in found.into_iter().skip(SAVED_SEARCHES) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Art {
+    cover: Option<String>,
+    at: u64,
+}
+
+/// Adds portrait art, asking Steam only about games not already on disk.
+async fn add_art(
+    state: &AppState,
+    dir: &Path,
+    lists: &mut [&mut Vec<StoreGame>],
+) -> Result<(), String> {
+    let path = dir.join("art.json");
+    let now = now();
+    let mut known: HashMap<u32, Art> = read(&path).unwrap_or_default();
+    let mut missing: Vec<u32> = lists
+        .iter()
+        .flat_map(|list| list.iter().map(|g| g.app_id))
+        .filter(|id| {
+            known
+                .get(id)
+                .is_none_or(|art| now.saturating_sub(art.at) > ART_FRESH_MS)
+        })
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    let mut failure = None;
+    let mut fetched = HashMap::new();
+    for batch in missing.chunks(100) {
+        let ids: Vec<_> = batch.iter().map(|id| json!({"appid": id})).collect();
         let input = json!({"ids":ids,"context":{"language":"english","country_code":"US"},"data_request":{"include_assets":true}});
-        let body = crate::providers::json_response(
+        match crate::providers::json_response(
             state
                 .client
                 .get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")
                 .query(&[("input_json", input.to_string())]),
         )
-        .await?;
-        let mut found = details(&body);
-        for game in batch {
-            // A game can be in two batches' lists, so look up rather than take.
-            if let Some(extra) = found.get_mut(&game.app_id) {
-                game.cover = extra.cover.clone();
-                game.modes = extra.modes.clone();
-                game.free = extra.free;
-            }
+        .await
+        {
+            Ok(body) => fetched.extend(
+                art(&body)
+                    .into_iter()
+                    .map(|(id, cover)| (id, Art { cover, at: now })),
+            ),
+            Err(error) => failure = Some(error),
         }
     }
-    Ok(())
+    if !fetched.is_empty() {
+        // Read again under the lock so another list saved meanwhile is kept.
+        if let Ok(_guard) = ART.lock() {
+            let mut all: HashMap<u32, Art> = read(&path).unwrap_or_default();
+            all.extend(fetched.clone());
+            write(&path, &all);
+        }
+        known.extend(fetched);
+    }
+    for game in lists.iter_mut().flat_map(|list| list.iter_mut()) {
+        game.cover = known.get(&game.app_id).and_then(|art| art.cover.clone());
+    }
+    failure.map_or(Ok(()), Err)
 }
 
-fn load(path: &Path) -> HashMap<String, StoreFeed> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
+/// The lists for one genre and filter. A saved copy is returned at once, marked
+/// stale when due; the page then asks again with `refresh`.
 #[tauri::command]
-pub async fn store_feed(genre: String, refresh: bool, app: AppHandle) -> Result<StoreFeed, String> {
+pub async fn store_feed(
+    genre: String,
+    mode: String,
+    price: String,
+    refresh: bool,
+    app: AppHandle,
+) -> Result<StoreFeed, String> {
     let tag = tag(&genre).ok_or("Unknown genre")?;
+    let filters = filters(&mode, &price).ok_or("Unknown filter")?;
     let state = app.state::<AppState>();
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let path = dir.join("store-feed-v4.json");
-    let cached = load(&path).remove(&genre);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    if let Some(feed) = &cached {
-        if !refresh && now.saturating_sub(feed.fetched_at) < FRESH_MS {
-            return Ok(feed.clone());
+    let dir = cache_dir(&app)?;
+    let path = dir.join(format!("feed-{genre}-{mode}-{price}.json"));
+    let cached: Option<StoreFeed> = read(&path);
+    let now = now();
+    if !refresh {
+        if let Some(mut feed) = cached {
+            feed.stale = now.saturating_sub(feed.fetched_at) >= FRESH_MS;
+            return Ok(feed);
         }
     }
-    let mut complete = true;
+    // Two pages of each, so that every view has plenty once owned games and
+    // older releases are left out. New releases also reads the newest ones.
+    let new_lists = [(POPULAR_NEW, 2), (NEWEST, 1)];
+    let best = [(TOP_SELLERS, 2)];
+    let reviewed = [(BEST_REVIEWED, 2)];
+    let wished = [(WISHLISTED, 2)];
+    let (trending, released, rated, upcoming) = futures_util::join!(
+        gather(&state, &best, tag, &filters),
+        gather(&state, &new_lists, tag, &filters),
+        gather(&state, &reviewed, tag, &filters),
+        gather(&state, &wished, tag, &filters),
+    );
     let fetched = async {
-        let mut trending = gather(&state, &[(TOP_SELLERS, 2)], tag).await?;
-        let mut released = gather(&state, &[(("filter", "popularnew"), 2)], tag).await?;
+        let mut trending = trending?;
+        let mut released = released?;
         // Recent hits are often best sellers without being on the new list.
         let listed: HashSet<_> = released.iter().map(|g| g.app_id).collect();
         released.extend(trending.iter().filter(|g| !listed.contains(&g.app_id)).cloned());
         // A list that fails leaves the others usable, and is not saved.
-        let rated = gather(&state, &[(("sort_by", "Reviews_DESC"), 1)], tag).await;
-        let upcoming = gather(&state, &[(("filter", "popularwishlist"), 1)], tag).await;
-        let listed_all = rated.is_ok() && upcoming.is_ok();
+        let mut complete = rated.is_ok() && upcoming.is_ok();
         let mut rated = rated.unwrap_or_default();
         let mut upcoming = upcoming.unwrap_or_default();
-        // Without art and player modes the lists are still worth showing, but not saving.
-        complete = listed_all;
-        for list in [&mut trending, &mut released, &mut rated, &mut upcoming] {
-            complete &= add_details(&state, list).await.is_ok();
-        }
-        Ok::<_, String>(StoreFeed {
+        let mut lists = [&mut trending, &mut released, &mut rated, &mut upcoming];
+        complete &= add_art(&state, &dir, &mut lists).await.is_ok();
+        let feed = StoreFeed {
             fetched_at: now,
             trending,
             released,
             rated,
             upcoming,
+            stale: false,
             warning: None,
-        })
+        };
+        Ok::<_, String>((feed, complete))
     }
     .await;
     match (fetched, cached) {
-        (Ok(feed), _) if !complete => Ok(feed),
-        (Ok(feed), _) => {
-            // Re-read so another genre saved meanwhile is kept. A failed write
-            // only costs a refetch next time.
-            let mut all = load(&path);
-            all.insert(genre, feed.clone());
-            if let Ok(bytes) = serde_json::to_vec(&all) {
-                let _ = std::fs::write(&path, bytes);
+        (Ok((feed, complete)), _) => {
+            if complete {
+                write(&path, &feed);
             }
             Ok(feed)
         }
@@ -394,16 +501,25 @@ fn rank(candidates: Vec<StoreGame>, played: &[HashSet<u32>]) -> Vec<StoreGame> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Recommended {
-    played: Vec<u32>,
+struct Saved {
+    /// What the games were found for: the played IDs, or the search words.
+    key: String,
     fetched_at: u64,
     games: Vec<StoreGame>,
+}
+
+impl Saved {
+    fn fresh(&self) -> bool {
+        now().saturating_sub(self.fetched_at) < FRESH_MS
+    }
 }
 
 /// Store games similar to the given recently played Steam games.
 #[tauri::command]
 pub async fn store_recommendations(
     mut app_ids: Vec<u32>,
+    mode: String,
+    price: String,
     refresh: bool,
     app: AppHandle,
 ) -> Result<Vec<StoreGame>, String> {
@@ -412,19 +528,15 @@ pub async fn store_recommendations(
     if app_ids.is_empty() || app_ids.len() > 15 {
         return Err("Recommendations need between 1 and 15 recently played games.".into());
     }
+    let filters = filters(&mode, &price).ok_or("Unknown filter")?;
     let state = app.state::<AppState>();
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let path = dir.join("store-recommended.json");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    let cached: Option<Recommended> = std::fs::read(&path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .filter(|c: &Recommended| c.played == app_ids);
-    if let Some(cached) = cached {
-        if !refresh && now.saturating_sub(cached.fetched_at) < FRESH_MS {
-            return Ok(cached.games);
+    let dir = cache_dir(&app)?;
+    let path = dir.join(format!("recommended-{mode}-{price}.json"));
+    let key = app_ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    let cached = read::<Saved>(&path).filter(|c| c.key == key);
+    if let Some(cached) = &cached {
+        if !refresh && cached.fresh() {
+            return Ok(cached.games.clone());
         }
     }
     let ids: Vec<_> = app_ids.iter().map(|id| json!({"appid": id})).collect();
@@ -435,18 +547,21 @@ pub async fn store_recommendations(
             .get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")
             .query(&[("input_json", input.to_string())]),
     )
-    .await?;
-    let played = played_tags(&body);
+    .await;
+    let played = match body {
+        Ok(body) => played_tags(&body),
+        Err(error) => return cached.map(|c| c.games).ok_or(error),
+    };
     let mut candidates = Vec::new();
     let mut seen: HashSet<u32> = app_ids.iter().copied().collect();
     let mut failure = None;
     for (index, tag) in favourite_tags(&played, 6).into_iter().enumerate() {
         let mut lists = vec![(TOP_SELLERS, 1)];
         if index < 2 {
-            lists.push((("sort_by", "Reviews_DESC"), 1));
+            lists.push((BEST_REVIEWED, 1));
         }
         for list in lists {
-            match gather(&state, &[list], Some(tag)).await {
+            match gather(&state, &[list], Some(tag), &filters).await {
                 Ok(found) => candidates.extend(found.into_iter().filter(|g| seen.insert(g.app_id))),
                 Err(error) => failure = Some(error),
             }
@@ -454,33 +569,54 @@ pub async fn store_recommendations(
     }
     let mut games = rank(candidates, &played);
     if games.is_empty() {
-        return Err(failure.unwrap_or_else(|| "No similar games were found.".into()));
+        return match (cached, failure) {
+            (Some(cached), _) => Ok(cached.games),
+            (None, Some(error)) => Err(error),
+            (None, None) => Ok(games),
+        };
     }
-    if add_details(&state, &mut games).await.is_ok() && failure.is_none() {
-        let entry = Recommended { played: app_ids, fetched_at: now, games: games.clone() };
-        if let Ok(bytes) = serde_json::to_vec(&entry) {
-            let _ = std::fs::write(&path, bytes);
-        }
+    if add_art(&state, &dir, &mut [&mut games]).await.is_ok() && failure.is_none() {
+        write(&path, &Saved { key, fetched_at: now(), games: games.clone() });
     }
     Ok(games)
 }
 
-/// Games matching a typed name, within the chosen genre.
+/// Games matching a typed name, within the chosen genre and filters.
 #[tauri::command]
 pub async fn store_search(
     term: String,
     genre: String,
+    mode: String,
+    price: String,
     app: AppHandle,
 ) -> Result<Vec<StoreGame>, String> {
     let tag = tag(&genre).ok_or("Unknown genre")?;
-    let term = term.trim();
+    let filters = filters(&mode, &price).ok_or("Unknown filter")?;
+    let term = term.trim().to_lowercase();
     if term.is_empty() || term.chars().count() > 80 {
         return Err("Search with 1 to 80 characters.".into());
     }
     let state = app.state::<AppState>();
-    let mut games = search(&state, ("term", term), tag, 0).await?;
-    // Results are still useful without portrait art.
-    let _ = add_details(&state, &mut games).await;
+    let dir = cache_dir(&app)?;
+    let key = format!("{genre}|{mode}|{price}|{term}");
+    let hash = Sha256::digest(key.as_bytes());
+    let name: String = hash.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    let path = dir.join(format!("search-{name}.json"));
+    let cached = read::<Saved>(&path).filter(|c| c.key == key);
+    if let Some(cached) = &cached {
+        if cached.fresh() {
+            return Ok(cached.games.clone());
+        }
+    }
+    let mut games = match search(&state, ("term", &term), tag, &filters, 0).await {
+        Ok(games) => games,
+        Err(error) => return cached.map(|c| c.games).ok_or(error),
+    };
+    // Results are still useful without portrait art, but are not saved.
+    if add_art(&state, &dir, &mut [&mut games]).await.is_ok() {
+        write(&path, &Saved { key, fetched_at: now(), games: games.clone() });
+        prune_searches(&dir);
+    }
     Ok(games)
 }
 
@@ -511,16 +647,14 @@ mod tests {
     }
 
     #[test]
-    fn reads_art_modes_and_price_from_the_catalog() {
+    fn reads_portrait_art_from_the_catalog() {
         let body = json!({"response":{"store_items":[
-            {"appid":620,"is_free":true,"categories":{"supported_player_categoryids":[2,1]},"assets":{"asset_url_format":"steam/apps/620/${FILENAME}?t=1","library_capsule":"abc/library_capsule.jpg"}},
+            {"appid":620,"assets":{"asset_url_format":"steam/apps/620/${FILENAME}?t=1","library_capsule":"abc/library_capsule.jpg"}},
             {"appid":621,"assets":{}}
         ]}});
-        let found = details(&body);
-        assert_eq!(found[&620].cover.as_deref(), Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg?t=1"));
-        assert_eq!(found[&620].modes, [2, 1]);
-        assert!(found[&620].free);
-        assert!(found[&621].cover.is_none() && found[&621].modes.is_empty());
+        let found = art(&body);
+        assert_eq!(found[&620].as_deref(), Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/abc/library_capsule.jpg?t=1"));
+        assert!(found[&621].is_none());
     }
 
     #[test]
@@ -536,6 +670,14 @@ mod tests {
         )).remove(0);
         let ranked = rank(vec![game(10, "2,4182"), game(11, "2,3"), game(12, "1,2,3")], &played);
         assert_eq!(ranked.iter().map(|g| g.app_id).collect::<Vec<_>>(), [12, 11]);
+    }
+
+    #[test]
+    fn filters_are_sent_to_steam() {
+        assert_eq!(filters("all", "all"), Some(vec![]));
+        assert_eq!(filters("single", "free"), Some(vec![("category2", "2"), ("maxprice", "free")]));
+        assert_eq!(filters("mmo", "paid"), Some(vec![("category2", "20"), ("hidef2p", "1")]));
+        assert_eq!(filters("../x", "all"), None);
     }
 
     #[test]
