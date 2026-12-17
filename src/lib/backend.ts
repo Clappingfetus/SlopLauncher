@@ -100,6 +100,12 @@ export async function enableEmulatorAchievements(profileId: string): Promise<str
   if (!desktop) throw new Error("Change emulator settings in the desktop app.");
   return invoke("enable_emulator_achievements", { profileId });
 }
+export async function scanRetroArchCores(
+  executable: string,
+): Promise<{ dir: string; cores: string[] }> {
+  if (!desktop) throw new Error("Scan cores in the desktop app.");
+  return invoke("scan_retroarch_cores", { executable });
+}
 export async function openEmulatorSite(kind: string): Promise<void> {
   if (!desktop) throw new Error("Open emulator sites in the desktop app.");
   await invoke("open_emulator_site", { kind });

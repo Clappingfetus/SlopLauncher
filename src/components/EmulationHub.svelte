@@ -1,6 +1,7 @@
 <script lang="ts">
   import EmulatorSettings from "./EmulatorSettings.svelte";
   import EmulatorFinder from "./EmulatorFinder.svelte";
+  import RetroArchSetup from "./RetroArchSetup.svelte";
   import RomFolders from "./RomFolders.svelte";
   import RomScan from "./RomScan.svelte";
   import type { Game } from "../lib/types";
@@ -29,11 +30,16 @@
       platform: RomFolder["platform"],
     ) => Promise<{ added: number; failed: number; blocked: number } | undefined>;
   } = $props();
-  type Tab = "emulators" | "get" | "folders" | "scan";
+  type Tab = "emulators" | "get" | "retroarch" | "folders" | "scan";
   let tab = $state<Tab>("emulators");
+  const hasRetroArch = $derived(profiles.some((p) => p.kind === "retroarch"));
+  $effect(() => {
+    if (tab === "retroarch" && !hasRetroArch) tab = "emulators";
+  });
   const tabs = $derived([
     ["emulators", "Emulators", profiles.length],
     ["get", "Get emulators", 0],
+    ...(hasRetroArch ? [["retroarch", "RetroArch", 0]] : []),
     ["folders", "ROM folders", folders.length],
     ["scan", "Scan", 0],
   ] as [Tab, string, number][]);
@@ -56,6 +62,9 @@
   <div hidden={tab !== "get"}>
     <EmulatorFinder {profiles} onsetup={() => (tab = "emulators")} />
   </div>
+  {#if hasRetroArch}<div hidden={tab !== "retroarch"}>
+    <RetroArchSetup {profiles} folders={folders} {games} {disabled} onprofiles={onprofiles} />
+  </div>{/if}
   <div hidden={tab !== "folders"}>
     <RomFolders
       {folders}

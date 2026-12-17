@@ -9,6 +9,7 @@ use std::{
 use tauri::State;
 
 pub mod achievements;
+pub mod retroarch;
 pub mod roms;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
