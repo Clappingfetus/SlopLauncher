@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.13.3 · December 17, 2026
+
+### Store
+
+- Genre filters are in alphabetical order, after All.
+- 33 more genres, such as Sandbox, Story Rich, Anime, Pixel Graphics, Turn-Based, RTS, Sci-fi, Fantasy, Cyberpunk, Dungeon Crawler, Deckbuilding, Farming Sim, Zombies and Battle Royale. GOG games are included wherever GOG has a matching category.
+
+[Compare v0.13.2 and v0.13.3](https://github.com/Clappingfetus/SlopLauncher/compare/v0.13.2...v0.13.3).
+
 ## v0.13.2 · December 16, 2026
 
 ### Store

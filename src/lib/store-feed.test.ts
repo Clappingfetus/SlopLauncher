@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   dedupeStores,
+  genres,
   ownedMatcher,
   storeKey,
   storePage,
@@ -109,4 +110,13 @@ test("a game in two stores is listed once, from the preferred store", () => {
   // With no store preferred, Steam is, and a store with no copy keeps the first.
   expect(ids(dedupeStores(games))).toEqual([1, 2, 5]);
   expect(ids(dedupeStores(games, "itch"))).toEqual([1, 2, 5]);
+});
+
+test("genres are alphabetical after All, and none repeat", () => {
+  const labels = genres.slice(1).map(([, label]) => label);
+  expect(genres[0][0]).toBe("all");
+  expect(labels).toEqual(
+    [...labels].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })),
+  );
+  expect(new Set(genres.map(([id]) => id)).size).toBe(genres.length);
 });

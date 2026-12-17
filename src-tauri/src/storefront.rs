@@ -108,6 +108,39 @@ fn tag(genre: &str) -> Option<Option<u32>> {
         "pointclick" => Some(1698),
         "survivalhorror" => Some(3978),
         "arcade" => Some(1773),
+        "sandbox" => Some(3810),
+        "storyrich" => Some(1742),
+        "anime" => Some(4085),
+        "pixel" => Some(3964),
+        "turnbased" => Some(1677),
+        "rts" => Some(1676),
+        "rhythm" => Some(1752),
+        "scifi" => Some(3942),
+        "fantasy" => Some(1684),
+        "space" => Some(1755),
+        "walkingsim" => Some(5900),
+        "crafting" => Some(1702),
+        "psychhorror" => Some(1721),
+        "mystery" => Some(5716),
+        "detective" => Some(5613),
+        "farming" => Some(87918),
+        "zombies" => Some(1659),
+        "cyberpunk" => Some(4115),
+        "darkfantasy" => Some(4604),
+        "partygame" => Some(7178),
+        "dungeoncrawler" => Some(1720),
+        "lootershooter" => Some(353880),
+        "battleroyale" => Some(176981),
+        "fourx" => Some(1670),
+        "tacticalrpg" => Some(21725),
+        "crpg" => Some(4474),
+        "deckbuilding" => Some(32322),
+        "shmup" => Some(4255),
+        "beatemup" => Some(4158),
+        "colonysim" => Some(220585),
+        "lifesim" => Some(10235),
+        "fishing" => Some(15564),
+        "cooking" => Some(3920),
         _ => return None,
     })
 }
@@ -802,6 +835,21 @@ mod tests {
         assert_eq!(filters("single", "free"), Some(vec![("category2", "2"), ("maxprice", "free")]));
         assert_eq!(filters("mmo", "paid"), Some(vec![("category2", "20"), ("hidef2p", "1")]));
         assert_eq!(filters("../x", "all"), None);
+    }
+
+    #[test]
+    fn every_genre_the_page_offers_has_a_steam_tag() {
+        let page = include_str!("../../src/lib/store-feed.ts");
+        let list = page.split("export const genres = [").nth(1).unwrap();
+        let list = list.split("] as const;").next().unwrap();
+        let ids: Vec<_> = list
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("[\"")?.split('"').next())
+            .collect();
+        assert!(ids.len() > 60, "found {} genres", ids.len());
+        for id in ids {
+            assert!(tag(id).is_some(), "{id} has no Steam tag");
+        }
     }
 
     #[test]

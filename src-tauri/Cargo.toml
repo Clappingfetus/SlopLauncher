@@ -1,6 +1,6 @@
 [package]
 name = "sloplauncher"
-version = "0.13.2"
+version = "0.13.3"
 description = "A quiet home for your games"
 authors = ["SlopLauncher"]
 edition = "2021"
