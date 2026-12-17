@@ -59,6 +59,40 @@ export async function chooseEmulatedFile(
 ): Promise<string | null> {
   return desktop ? invoke("choose_emulated_file", { platform, extensions }) : null;
 }
+export interface RomFile {
+  path: string;
+  title: string;
+  size?: number;
+  inLibrary: boolean;
+}
+export interface RomScan {
+  items: RomFile[];
+  truncated: boolean;
+}
+export async function openEmulatorSite(kind: string): Promise<void> {
+  if (!desktop) throw new Error("Open emulator sites in the desktop app.");
+  await invoke("open_emulator_site", { kind });
+}
+export async function listSubfolders(path: string): Promise<string[]> {
+  if (!desktop) throw new Error("Choose ROM folders in the desktop app.");
+  return invoke("list_subfolders", { path });
+}
+export async function scanRomFolder(
+  path: string,
+  platform: ConsoleId,
+  profileId: string,
+): Promise<RomScan> {
+  if (!desktop) throw new Error("Scan ROM folders in the desktop app.");
+  return invoke("scan_rom_folder", { path, platform, profileId });
+}
+export async function addEmulatedBatch(
+  picks: { title: string; path: string }[],
+  profileId: string,
+  platform: ConsoleId,
+): Promise<{ games: Game[]; failed: string[] }> {
+  if (!desktop) throw new Error("Import ROMs in the desktop app.");
+  return invoke("add_emulated_batch", { picks, profileId, platform });
+}
 export async function chooseEmulatorCore(): Promise<string | null> {
   return desktop ? invoke("choose_emulator_core") : null;
 }

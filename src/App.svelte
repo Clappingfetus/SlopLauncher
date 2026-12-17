@@ -10,6 +10,8 @@
     ManualMetadataScan,
   } from "./lib/metadata-scan";
   import { steamId } from "./lib/enrichment-identity";
+  import EmulationHub from "./components/EmulationHub.svelte";
+  import type { RomFolder } from "./lib/rom-folders";
   import SettingsRail from "./components/SettingsRail.svelte";
   import PlayActivity from "./components/PlayActivity.svelte";
   import { applySteamHistory, type ActivitySource } from "./lib/play-activity";
@@ -137,7 +139,6 @@
   import AppLogo from "./components/AppLogo.svelte";
   import ThemePicker from "./components/ThemePicker.svelte";
   import UpdateNotice from "./components/UpdateNotice.svelte";
-  import EmulatorSettings from "./components/EmulatorSettings.svelte";
   import EmulatedGameForm from "./components/EmulatedGameForm.svelte";
   import CollectionEditor from "./components/CollectionEditor.svelte";
   import GameCollections from "./components/GameCollections.svelte";
@@ -153,6 +154,7 @@
   } from "./lib/collections";
   import {
     consoleName,
+    type ConsoleId,
     type EmulatorProfile,
     type EmulatedGameInput,
   } from "./lib/emulation";
@@ -3455,6 +3457,41 @@
     if (failedWrites.has("settings"))
       throw new Error("Emulator profiles could not be saved. Try again.");
   }
+  async function saveRomFolders(folders: RomFolder[]) {
+    if (demoMode)
+      throw new Error("Return to your library before changing ROM folders.");
+    settings = { ...settings, romFolders: folders };
+    persistSettings();
+    await persistence;
+    if (failedWrites.has("settings"))
+      throw new Error("ROM folders could not be saved. Try again.");
+  }
+  async function prepareEmulation() {
+    if (demoMode)
+      throw new Error("Return to your library before scanning ROM folders.");
+    await persistence;
+    requireSavedEmulationData();
+  }
+  async function importRomBatch(
+    picks: { title: string; path: string }[],
+    profileId: string,
+    platform: ConsoleId,
+  ) {
+    const epoch = libraryEpoch;
+    await prepareEmulation();
+    const result = await api.addEmulatedBatch(picks, profileId, platform);
+    if (epoch !== libraryEpoch || demoMode) return undefined;
+    const allowed = allowedGames(result.games, banishedGames);
+    if (allowed.length) {
+      games = [...games, ...allowed];
+      persist();
+    }
+    return {
+      added: allowed.length,
+      failed: result.failed.length,
+      blocked: result.games.length - allowed.length,
+    };
+  }
   function requireSavedEmulationData() {
     // Native emulation commands read games and emulator profiles from SQLite.
     if (failedWrites.has("library") || failedWrites.has("settings"))
@@ -4433,11 +4470,15 @@
             {:else}
               <section class="settings-panel" aria-label="Emulation">
                 <header class="settings-panel-head"><h2>Emulation</h2><p>Profiles that tell SlopLauncher which emulator opens each console's games.</p></header>
-              <EmulatorSettings
+              <EmulationHub
                 disabled={demoMode || !ready}
                 profiles={settings.emulators ?? []}
+                folders={settings.romFolders ?? []}
                 {games}
-                onchange={saveEmulatorProfiles}
+                onprofiles={saveEmulatorProfiles}
+                onfolders={saveRomFolders}
+                prepare={prepareEmulation}
+                onimport={importRomBatch}
               />
               </section>
             {/if}

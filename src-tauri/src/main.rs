@@ -176,6 +176,8 @@ struct Settings {
     library_folders: folders::LibraryFolders,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     emulators: Vec<emulation::Profile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rom_folders: Vec<emulation::roms::RomFolder>,
     /// Interface preferences owned by the frontend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     extras: Option<serde_json::Value>,
@@ -202,6 +204,7 @@ impl Default for Settings {
             steam_id: String::new(),
             library_folders: Default::default(),
             emulators: vec![],
+            rom_folders: vec![],
             extras: None,
         }
     }
@@ -622,6 +625,7 @@ fn validate_settings(settings: &Settings) -> Result<(), String> {
     )?;
     folders::validate(&settings.library_folders)?;
     emulation::validate_profiles(&settings.emulators)?;
+    emulation::roms::validate_folders(&settings.rom_folders)?;
     collections::validate(&settings.collections)?;
     Ok(())
 }
@@ -1311,6 +1315,10 @@ fn main() {
             emulation::validate_emulator_profile,
             emulation::choose_emulated_file,
             emulation::choose_emulator_core,
+            emulation::open_emulator_site,
+            emulation::roms::list_subfolders,
+            emulation::roms::scan_rom_folder,
+            emulation::roms::add_emulated_batch,
             launch_game,
             game_files::browse_game_files,
             uninstall::plan_uninstall,

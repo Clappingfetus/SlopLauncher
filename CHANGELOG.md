@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.15.0 · December 17, 2026
+
+### Emulation
+
+- Emulation settings are split into Emulators, Get emulators, ROM folders and Scan.
+- Get emulators lists every supported emulator with its systems and a button that opens the project's official site. Emulators that already have a profile are marked ready.
+- ROM folders: add one folder, or a folder that holds one folder per system. Each folder is matched to a system from its name, whether it is written in full ("Super Nintendo"), with the company ("Sony - PlayStation 2"), in RetroBat or EmulationStation short form ("psx", "mame") or LaunchBox style. Anything unclear is left for you to choose.
+- Each folder uses a profile that runs its system, which you can change. Folders without one point you to Get emulators.
+- Scan reads one folder or all of them and lists game names only, using just the file types that folder's emulator accepts. Pictures, manuals, data lists, saves, videos and loose disc pieces are left out, and games already in your library are marked.
+- Import every new game at once or tick the ones you want. Nothing is added until you choose.
+
+[Compare v0.14.1 and v0.15.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.14.1...v0.15.0).
+
 ## v0.14.1 · December 17, 2026
 
 ### Settings

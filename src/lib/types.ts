@@ -290,6 +290,7 @@ export interface Settings {
   steamId: string;
   libraryFolders?: LibraryFolders;
   emulators?: EmulatorProfile[];
+  romFolders?: import("./rom-folders").RomFolder[];
 }
 export type GroupMode =
   | "none"

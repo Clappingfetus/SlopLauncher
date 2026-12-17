@@ -8,6 +8,8 @@ use std::{
 };
 use tauri::State;
 
+pub mod roms;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
@@ -29,7 +31,7 @@ pub struct Profile {
     pub working_dir: Option<String>,
 }
 impl Profile {
-    fn serves(&self, platform: &str) -> bool {
+    pub(crate) fn serves(&self, platform: &str) -> bool {
         self.platform == platform || self.extra_platforms.iter().any(|p| p == platform)
     }
 }
@@ -243,7 +245,7 @@ fn check_profile(profile: &Profile) -> Result<PathBuf, String> {
 pub fn validate_emulator_profile(profile: Profile) -> Result<(), String> {
     check_profile(&profile).map(|_| ())
 }
-fn settings(db: &Connection) -> Result<Settings, String> {
+pub(crate) fn settings(db: &Connection) -> Result<Settings, String> {
     let data: String = db
         .query_row(
             "SELECT data FROM preferences WHERE key='settings'",
@@ -253,7 +255,7 @@ fn settings(db: &Connection) -> Result<Settings, String> {
         .map_err(|_| "Save an emulator profile in Settings first.")?;
     serde_json::from_str(&data).map_err(|_| "Your emulator profiles could not be read.".into())
 }
-fn profile<'a>(profiles: &'a [Profile], id: &str) -> Result<&'a Profile, String> {
+pub(crate) fn profile<'a>(profiles: &'a [Profile], id: &str) -> Result<&'a Profile, String> {
     profiles.iter().find(|p| p.id == id).ok_or_else(|| {
         "This emulator profile is missing. Choose one in Game Details or add it in Settings.".into()
     })
@@ -307,7 +309,7 @@ fn content(raw: &str, platform: &str, custom: &[String]) -> Result<PathBuf, Stri
     p.canonicalize()
         .map_err(|_| "The game file could not be opened.".into())
 }
-fn regular_path(path: &Path) -> String {
+pub(crate) fn regular_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
     if let Some(unc) = raw.strip_prefix("\\\\?\\UNC\\") {
         format!("\\\\{unc}")
@@ -394,7 +396,7 @@ pub fn launch(copy: &Copy, db: &Connection) -> Result<String, String> {
     })?;
     Ok("Launch request sent to the emulator.".into())
 }
-fn copy_for(p: &Profile, path: &str, id: String, platform: Option<&str>) -> Result<Copy, String> {
+pub(crate) fn copy_for(p: &Profile, path: &str, id: String, platform: Option<&str>) -> Result<Copy, String> {
     check_profile(p)?;
     let platform = platform.unwrap_or(&p.platform);
     if !p.serves(platform) {
@@ -536,6 +538,38 @@ pub async fn choose_emulator_core() -> Result<Option<String>, String> {
     .map_err(crate::err)
 }
 
+/// Official download pages, opened by emulator id so the app never opens an arbitrary address.
+const EMULATOR_SITES: &[(&str, &str)] = &[
+    ("duckstation", "https://www.duckstation.org/"),
+    ("pcsx2", "https://pcsx2.net/downloads/"),
+    ("rpcs3", "https://rpcs3.net/download"),
+    ("shadps4", "https://shadps4.net/"),
+    ("switch", "https://eden-emu.dev/"),
+    ("ryujinx", "https://git.ryujinx.app/ryubing/ryujinx"),
+    ("dolphin", "https://dolphin-emu.org/download/"),
+    ("cemu", "https://cemu.info/"),
+    ("retroarch", "https://www.retroarch.com/?page=platforms"),
+    ("mesen", "https://github.com/SourMesen/Mesen2/releases"),
+    ("snes9x", "https://www.snes9x.com/"),
+    ("project64", "https://www.pj64-emu.com/"),
+    ("mgba", "https://mgba.io/downloads.html"),
+    ("melonds", "https://melonds.kuribo64.net/"),
+    ("azahar", "https://azahar-emu.org/"),
+    ("blastem", "https://www.retrodev.com/blastem/"),
+    ("flycast", "https://github.com/flyinghead/flycast/releases"),
+    ("ppsspp", "https://www.ppsspp.org/download/"),
+    ("xemu", "https://xemu.app/"),
+    ("xenia", "https://xenia.jp/"),
+];
+#[tauri::command]
+pub fn open_emulator_site(kind: String) -> Result<(), String> {
+    let url = EMULATOR_SITES
+        .iter()
+        .find(|(id, _)| *id == kind)
+        .map(|(_, url)| *url)
+        .ok_or("No official website is listed for this emulator.")?;
+    crate::open_uri(url)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
