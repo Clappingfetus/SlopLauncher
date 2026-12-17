@@ -77,7 +77,7 @@ pub fn system(platform: &str) -> Option<u64> {
         "switch" => Some(225),
         "gamecube" => Some(13),
         "wiiu" => Some(18),
-        _ => None,
+        other => crate::emulation::screenscraper_system(other),
     }
 }
 fn number(v: &Value) -> Option<u64> {

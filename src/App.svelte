@@ -17,6 +17,8 @@
   import { version as appVersion } from "../package.json";
   import { onMount, tick, untrack } from "svelte";
   import {
+    Palette as PaletteIcon,
+    KeyRound as KeyIcon,
     Library,
     House,
     Clock3,
@@ -284,6 +286,15 @@
     sort = $state("title"),
     scopedSort = $state("home-activity"),
     showFilters = $state(false);
+  type SettingsTab = "appearance" | "library" | "desktop" | "accounts" | "emulation";
+  const settingsTabs = [
+    { id: "appearance", label: "Appearance", icon: PaletteIcon },
+    { id: "library", label: "Library", icon: Library },
+    { id: "desktop", label: "Desktop & data", icon: Monitor },
+    { id: "accounts", label: "Accounts & keys", icon: KeyIcon },
+    { id: "emulation", label: "Emulation", icon: Gamepad2 },
+  ] as const;
+  let settingsTab = $state<SettingsTab>("appearance");
   let page = $state<"home" | "library" | "sources" | "settings" | "setup" | "stats" | "store">(
       "home",
     ),
@@ -4113,14 +4124,26 @@
           >
           </div>
         </div>
-        <div class="settings-columns">
-          <div class="settings-column">
-            <section
-              class="settings-panel"
-              aria-label="Appearance and library preferences"
-            >
-              <h2>Appearance & library</h2>
-              <ThemePicker value={settings.theme} onchange={setTheme} />
+        <div class="settings-layout">
+          <nav class="settings-nav" aria-label="Settings sections">
+            {#each settingsTabs as tab}
+              <button
+                class:active={settingsTab === tab.id}
+                aria-current={settingsTab === tab.id ? "page" : undefined}
+                onclick={() => (settingsTab = tab.id)}
+              ><tab.icon size={16} /><span>{tab.label}</span></button>
+            {/each}
+            <div class="settings-nav-about">
+              <span class="brand-mark"><AppLogo /></span>
+              <div><strong>SlopLauncher {appVersion}</strong><small>Stored on your PC</small></div>
+            </div>
+          </nav>
+          <div class="settings-content">
+            {#if settingsTab === "appearance"}
+              <section class="settings-panel" aria-label="Appearance">
+                <header class="settings-panel-head"><h2>Appearance</h2><p>Make the launcher look and feel the way you like.</p></header>
+                <div class="settings-group"><div class="settings-group-head"><h3>Theme</h3><p>Pick a look. Your accent color works with any theme.</p></div><div class="settings-group-body">
+<ThemePicker value={settings.theme} onchange={setTheme} />
               <div class="setting-row">
                 <div>
                   <strong>Accent color</strong>
@@ -4139,24 +4162,8 @@
                   />
                 </div>
               </div>
-              <div class="setting-row">
-                <div>
-                  <strong>Open the app on</strong>
-                  <p>Choose the page you see first.</p>
-                </div>
-                <select
-                  aria-label="Open the app on"
-                  value={settings.extras?.startPage ?? "home"}
-                  onchange={(event) =>
-                    setExtras({
-                      startPage: event.currentTarget.value as "home" | "library" | "last",
-                    })}
-                >
-                  <option value="home">Home</option>
-                  <option value="library">Library</option>
-                  <option value="last">Where I left off</option>
-                </select>
-              </div>
+</div></div>
+                <div class="settings-group"><div class="settings-group-head"><h3>Library view</h3><p>How games are laid out.</p></div><div class="settings-group-body">
               <div class="setting-row">
                 <div>
                   <strong>Compact library</strong>
@@ -4192,6 +4199,44 @@
                   onchange={persistSettings}
                 />
               </div>
+</div></div>
+                <div class="settings-group"><div class="settings-group-head"><h3>Startup</h3><p>What you see when the app opens.</p></div><div class="settings-group-body">
+              <div class="setting-row">
+                <div>
+                  <strong>Open the app on</strong>
+                  <p>Choose the page you see first.</p>
+                </div>
+                <select
+                  aria-label="Open the app on"
+                  value={settings.extras?.startPage ?? "home"}
+                  onchange={(event) =>
+                    setExtras({
+                      startPage: event.currentTarget.value as "home" | "library" | "last",
+                    })}
+                >
+                  <option value="home">Home</option>
+                  <option value="library">Library</option>
+                  <option value="last">Where I left off</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Start with installed games</strong>
+                  <p>Show games ready to play when opening the app.</p>
+                </div>
+                <input
+                  aria-label="Start with installed games"
+                  type="checkbox"
+                  bind:checked={settings.startInstalled}
+                  onchange={persistSettings}
+                />
+              </div>
+</div></div>
+              </section>
+            {:else if settingsTab === "library"}
+              <section class="settings-panel" aria-label="Library">
+                <header class="settings-panel-head"><h2>Library</h2><p>How your games are found, grouped and kept up to date.</p></header>
+                <div class="settings-group"><div class="settings-group-head"><h3>Keeping up to date</h3><p>Automatic checks for new games and missing artwork.</p></div><div class="settings-group-body">
               <div class="setting-row">
                 <div>
                   <strong>Automatic library sync</strong>
@@ -4223,7 +4268,7 @@
                   <strong>Automatically fill missing artwork & metadata</strong>
                   <p>
                     One automatic pass for newly discovered or rematched games.
-                    Use Scan metadata in Metadata & cover status above to retry
+                    Use Scan metadata in Metadata & cover status below to retry
                     gaps.
                   </p>
                 </div>
@@ -4239,44 +4284,8 @@
                 />
               </div>
 
-              <div class="setting-row">
-                <div>
-                  <strong>Backup</strong>
-                  <p>
-                    Save games, notes, ratings, collections and play history to a
-                    file. Accounts and keys are not included.
-                  </p>
-                </div>
-                <div class="accent-control">
-                  <button
-                    class="secondary-button"
-                    disabled={!api.desktop || demoMode || !!busy}
-                    onclick={() => void backupLibrary(false)}>Back up</button
-                  >
-                  <button
-                    class="secondary-button"
-                    disabled={!api.desktop || demoMode || !!busy}
-                    onclick={() => void backupLibrary(true)}>Restore</button
-                  >
-                </div>
-              </div>
-              <DesktopSettings
-                extras={settings.extras ?? {}}
-                onchange={setExtras}
-                onerror={(message) => notify(message, true)}
-              />
-              <div class="setting-row">
-                <div>
-                  <strong>Start with installed games</strong>
-                  <p>Show games ready to play when opening the app.</p>
-                </div>
-                <input
-                  aria-label="Start with installed games"
-                  type="checkbox"
-                  bind:checked={settings.startInstalled}
-                  onchange={persistSettings}
-                />
-              </div>
+</div></div>
+                <div class="settings-group"><div class="settings-group-head"><h3>Duplicates & visibility</h3><p>Control which copies and games show up.</p></div><div class="settings-group-body">
               <div class="setting-row">
                 <div>
                   <strong>Hide duplicate games</strong>
@@ -4335,46 +4344,8 @@
                   }}
                 />
               </div>
-              <div class="setting-row">
-                <div>
-                  <strong
-                    >{demoMode
-                      ? "Return to your library"
-                      : "Explore the sample library"}</strong
-                  >
-                  <p>Sample games stay separate from your collection.</p>
-                </div>
-                <button
-                  class="secondary-button"
-                  disabled={switchingLibrary || !ready}
-                  onclick={toggleDemo}>{demoMode ? "My library" : "Preview"}</button
-                >
-              </div>
-            </section>
-            <div class="settings-panel">
-              <EmulatorSettings
-                disabled={demoMode || !ready}
-                profiles={settings.emulators ?? []}
-                {games}
-                onchange={saveEmulatorProfiles}
-              />
-            </div>
-            <div class="settings-about">
-              <span class="brand-mark"><AppLogo /></span>
-              <div>
-                <strong>SlopLauncher {appVersion}</strong>
-                <p>Built for your collection. Stored on your PC.</p>
-              </div>
-            </div>
-          </div>
-          <div class="settings-panel">
-            <ProviderSettings
-              status={providers}
-              onchange={(status) => (providers = status)}
-            />
-          </div>
-        </div>
-        <div class="settings-maintenance">
+</div></div>
+                <div class="settings-group"><div class="settings-group-head"><h3>Metadata & blocked games</h3><p>Check for gaps and manage what imports skip.</p></div><div class="settings-maintenance">
         <MetadataStatus
           games={presentedGames}
           failures={failedCovers}
@@ -4397,6 +4368,77 @@
             ></span
           ><b>{banishedGroups.length}</b><ChevronDown size={16} /></button
         >
+                </div></div>
+              </section>
+            {:else if settingsTab === "desktop"}
+              <section class="settings-panel" aria-label="Desktop and data">
+                <header class="settings-panel-head"><h2>Desktop & data</h2><p>Windows behavior, controllers, backups and the sample library.</p></header>
+                <div class="settings-group"><div class="settings-group-head"><h3>Windows & controller</h3><p>How SlopLauncher behaves on your PC.</p></div><div class="settings-group-body">
+              <DesktopSettings
+                extras={settings.extras ?? {}}
+                onchange={setExtras}
+                onerror={(message) => notify(message, true)}
+              />
+</div></div>
+                <div class="settings-group"><div class="settings-group-head"><h3>Backup & samples</h3><p>Protect your data or try the app with sample games.</p></div><div class="settings-group-body">
+              <div class="setting-row">
+                <div>
+                  <strong>Backup</strong>
+                  <p>
+                    Save games, notes, ratings, collections and play history to a
+                    file. Accounts and keys are not included.
+                  </p>
+                </div>
+                <div class="accent-control">
+                  <button
+                    class="secondary-button"
+                    disabled={!api.desktop || demoMode || !!busy}
+                    onclick={() => void backupLibrary(false)}>Back up</button
+                  >
+                  <button
+                    class="secondary-button"
+                    disabled={!api.desktop || demoMode || !!busy}
+                    onclick={() => void backupLibrary(true)}>Restore</button
+                  >
+                </div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong
+                    >{demoMode
+                      ? "Return to your library"
+                      : "Explore the sample library"}</strong
+                  >
+                  <p>Sample games stay separate from your collection.</p>
+                </div>
+                <button
+                  class="secondary-button"
+                  disabled={switchingLibrary || !ready}
+                  onclick={toggleDemo}>{demoMode ? "My library" : "Preview"}</button
+                >
+              </div>
+</div></div>
+              </section>
+            {:else if settingsTab === "accounts"}
+              <section class="settings-panel" aria-label="Accounts and keys">
+                <header class="settings-panel-head"><h2>Accounts & keys</h2><p>Optional connections that add artwork, ratings and achievements. Keys are stored securely on this PC.</p></header>
+            <ProviderSettings
+              status={providers}
+              onchange={(status) => (providers = status)}
+            />
+              </section>
+            {:else}
+              <section class="settings-panel" aria-label="Emulation">
+                <header class="settings-panel-head"><h2>Emulation</h2><p>Profiles that tell SlopLauncher which emulator opens each console's games.</p></header>
+              <EmulatorSettings
+                disabled={demoMode || !ready}
+                profiles={settings.emulators ?? []}
+                {games}
+                onchange={saveEmulatorProfiles}
+              />
+              </section>
+            {/if}
+          </div>
         </div>
       </main>
     {:else if selected}

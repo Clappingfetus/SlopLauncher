@@ -57,7 +57,7 @@ fn timestamp(v:&Value)->Option<u64>{
     (time<=now()).then_some(time)
 }
 fn console_matches(platform:&str,id:u64)->bool{
-    match platform {"ps1"=>id==12,"ps2"=>id==21,"ps3"=>id==82,"gamecube"=>id==16,"wiiu"=>id==20,"other"=>(1..100).contains(&id),_=>false}
+    match platform {"ps1"=>id==12,"ps2"=>id==21,"ps3"=>id==82,"gamecube"=>id==16,"wiiu"=>id==20,"other"=>(1..100).contains(&id),other=>crate::emulation::retroachievements_console(other)==Some(id)}
 }
 fn parse(v:&Value,id:u32,platform:&str,account:&str)->Result<Value,String>{
     if number(&v["ID"])!=Some(id as u64) {return Err("needs-match:This RetroAchievements game could not be found. Check its game page or ID.".into());}

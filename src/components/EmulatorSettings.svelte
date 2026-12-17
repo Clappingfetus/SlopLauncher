@@ -2,7 +2,7 @@
   import ConnectionHelp from "./ConnectionHelp.svelte";
   import { Plus, Pencil, Trash2, FolderOpen, X } from "@lucide/svelte";
   import {
-    consoles,
+    consoleGroups,
     consoleName,
     presetsFor,
     emulatorPresets,
@@ -201,8 +201,10 @@
             bind:value={platform}
             disabled={!!used(id)}
             onchange={() => preset(presetsFor(platform)[0].id)}
-            >{#each consoles as console}<option value={console.id}
-                >{console.name}</option
+            >{#each consoleGroups() as group}<optgroup label={group.maker}
+                >{#each group.items as console}<option value={console.id}
+                  >{console.name}</option
+                >{/each}</optgroup
               >{/each}</select
           ></label
         >

@@ -35,6 +35,67 @@ pub struct Input {
     profile_id: String,
     game_path: String,
 }
+/// id, IGDB platform, ScreenScraper system, RetroAchievements console (0 = none), RetroArch support, file extensions.
+pub const MORE_SYSTEMS: &[(&str, u64, u64, u64, bool, &[&str])] = &[
+    ("nes", 18, 3, 7, true, &["nes", "fds", "unf", "unif", "zip", "7z"]),
+    ("snes", 19, 4, 3, true, &["sfc", "smc", "fig", "swc", "zip", "7z"]),
+    ("n64", 4, 14, 2, true, &["z64", "n64", "v64", "zip", "7z"]),
+    ("gb", 33, 9, 4, true, &["gb", "zip", "7z"]),
+    ("gbc", 22, 10, 6, true, &["gbc", "zip", "7z"]),
+    ("gba", 24, 12, 5, true, &["gba", "zip", "7z"]),
+    ("nds", 20, 15, 18, true, &["nds", "dsi", "zip", "7z"]),
+    ("n3ds", 37, 17, 62, true, &["3ds", "cci", "cxi", "cia", "3dsx"]),
+    ("wii", 5, 16, 0, true, &["iso", "wbfs", "rvz", "gcz", "ciso", "wad", "dol", "elf", "m3u"]),
+    ("genesis", 29, 1, 1, true, &["md", "gen", "smd", "bin", "68k", "zip", "7z"]),
+    ("mastersystem", 64, 2, 11, true, &["sms", "zip", "7z"]),
+    ("gamegear", 35, 21, 15, true, &["gg", "zip", "7z"]),
+    ("segacd", 78, 20, 9, true, &["cue", "chd", "iso", "m3u"]),
+    ("sega32x", 30, 19, 10, true, &["32x", "zip", "7z"]),
+    ("saturn", 32, 22, 39, true, &["cue", "chd", "iso", "m3u"]),
+    ("dreamcast", 23, 23, 40, true, &["gdi", "cdi", "chd", "cue", "m3u"]),
+    ("psp", 38, 61, 41, true, &["iso", "cso", "chd", "pbp"]),
+    ("xbox", 11, 32, 0, false, &["iso", "xiso"]),
+    ("xbox360", 12, 33, 0, false, &["iso", "xex", "xbla", "god"]),
+    ("atari2600", 59, 26, 25, true, &["a26", "bin", "zip"]),
+    ("atari7800", 60, 41, 51, true, &["a78", "bin", "zip"]),
+    ("lynx", 61, 28, 13, true, &["lnx", "zip"]),
+    ("jaguar", 62, 27, 17, true, &["j64", "jag", "zip"]),
+    ("pcengine", 86, 31, 8, true, &["pce", "sgx", "cue", "chd", "zip"]),
+    ("neogeo", 80, 142, 27, true, &["zip", "7z", "chd"]),
+    ("ngp", 119, 25, 14, true, &["ngp", "ngc", "zip"]),
+    ("arcade", 52, 75, 27, true, &["zip", "7z", "chd"]),
+    ("3do", 50, 29, 43, true, &["iso", "cue", "chd"]),
+    ("wonderswan", 57, 45, 53, true, &["ws", "wsc", "zip"]),
+    ("virtualboy", 87, 11, 28, true, &["vb", "zip"]),
+    ("colecovision", 68, 48, 44, true, &["col", "rom", "zip"]),
+    ("intellivision", 67, 115, 45, true, &["int", "bin", "rom", "zip"]),
+    ("msx", 27, 113, 29, true, &["rom", "mx1", "mx2", "dsk", "cas", "zip"]),
+    ("c64", 15, 66, 0, true, &["d64", "t64", "tap", "prg", "crt", "zip"]),
+    ("amiga", 16, 64, 0, true, &["adf", "ipf", "lha", "hdf", "zip"]),
+];
+/// Dedicated emulators for the systems above.
+const MORE_EMULATORS: &[(&str, &[&str])] = &[
+    ("mesen", &["nes", "snes", "gb", "gbc", "gba", "pcengine", "mastersystem", "gamegear"]),
+    ("snes9x", &["snes"]),
+    ("project64", &["n64"]),
+    ("mgba", &["gb", "gbc", "gba"]),
+    ("melonds", &["nds"]),
+    ("azahar", &["n3ds"]),
+    ("blastem", &["genesis"]),
+    ("flycast", &["dreamcast", "arcade"]),
+    ("ppsspp", &["psp"]),
+    ("xemu", &["xbox"]),
+    ("xenia", &["xbox360"]),
+];
+fn more(platform: &str) -> Option<&'static (&'static str, u64, u64, u64, bool, &'static [&'static str])> {
+    MORE_SYSTEMS.iter().find(|s| s.0 == platform)
+}
+pub fn screenscraper_system(platform: &str) -> Option<u64> {
+    more(platform).map(|s| s.2)
+}
+pub fn retroachievements_console(platform: &str) -> Option<u64> {
+    more(platform).map(|s| s.3).filter(|id| *id > 0)
+}
 pub fn platform_id(platform: &str) -> Option<u64> {
     match platform {
         "ps1" => Some(7),
@@ -44,7 +105,7 @@ pub fn platform_id(platform: &str) -> Option<u64> {
         "switch" => Some(130),
         "gamecube" => Some(21),
         "wiiu" => Some(41),
-        _ => None,
+        other => more(other).map(|s| s.1),
     }
 }
 pub fn platform(game: &Game) -> Option<&str> {
@@ -66,11 +127,16 @@ fn supports(kind: &str, platform: &str) -> bool {
             "rpcs3" => platform == "ps3",
             "shadps4" => platform == "ps4",
             "switch" | "ryujinx" => platform == "switch",
-            "dolphin" => platform == "gamecube",
+            "dolphin" => matches!(platform, "gamecube" | "wii"),
             "cemu" => platform == "wiiu",
-            "retroarch" => matches!(platform, "ps1" | "ps2" | "gamecube" | "other"),
+            "retroarch" => {
+                matches!(platform, "ps1" | "ps2" | "gamecube" | "other")
+                    || more(platform).is_some_and(|s| s.4)
+            }
             "custom" => true,
-            _ => false,
+            other => MORE_EMULATORS
+                .iter()
+                .any(|(kind, platforms)| *kind == other && platforms.contains(&platform)),
         }
 }
 pub fn validate_profiles(profiles: &[Profile]) -> Result<(), String> {
@@ -170,7 +236,7 @@ pub fn extensions(platform: &str) -> &'static [&'static str] {
         "switch" => &["nsp", "xci", "nro"],
         "gamecube" => &["iso", "gcm", "rvz", "gcz", "ciso", "dol", "elf", "m3u"],
         "wiiu" => &["rpx", "wud", "wux", "wua", "elf"],
-        _ => &[],
+        other => more(other).map_or(&[], |s| s.5),
     }
 }
 fn content(raw: &str, platform: &str) -> Result<PathBuf, String> {
