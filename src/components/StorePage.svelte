@@ -1,6 +1,5 @@
 <script lang="ts">
   import { RotateCw, Search, Tag, X } from "@lucide/svelte";
-  import { slide } from "svelte/transition";
   import { sourceIcons } from "../lib/source-icons";
   import type { Source } from "../lib/types";
   import {
@@ -266,36 +265,39 @@
         <span>{store.name}</span>
       </button>{/each}
   </div>
-  {#if building}
-    {@const percent = Math.round((building.done / Math.max(building.total, 1)) * 100)}
-    <div class="store-building" role="status" transition:slide={{ duration: 240 }}>
-      <div class="building-head">
+  <div class="store-build-slot">
+    {#if building}
+      {@const percent = Math.round((building.done / Math.max(building.total, 1)) * 100)}
+      <div
+        class="store-building"
+        role="status"
+        style:--p={Math.max(0.04, building.done / Math.max(building.total, 1))}
+      >
         <span class="building-bars" aria-hidden="true"
           ><i></i><i></i><i></i><i></i></span
         >
         <span class="building-title">Building your storefront</span>
+        <div
+          class="building-track"
+          role="progressbar"
+          aria-label="Building your storefront"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={percent}
+        >
+          <span class="building-reveal"
+            ><span class="building-colors"></span></span
+          >
+          <span class="building-sparkrail"
+            ><span class="building-spark"></span></span
+          >
+        </div>
         <span class="building-step"
           >{building.done} of {building.total}<b>{percent}%</b></span
         >
       </div>
-      <div
-        class="building-track"
-        role="progressbar"
-        aria-label="Building your storefront"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent}
-      >
-        <span class="building-fill" style:width="{Math.max(4, percent)}%"
-          ><span class="building-spark"></span></span
-        >
-      </div>
-      <p class="building-note">
-        Asking each store politely, one list at a time. Once built, this genre
-        opens instantly next time.
-      </p>
-    </div>
-  {/if}
+    {/if}
+  </div>
   <div class="page-eyebrow">DISCOVER</div>
   <h1 id="store-title">Store</h1>
   <div class="store-searchrow">
@@ -497,10 +499,12 @@
     --epic: #8a8a94;
     --itch: #fa5c5c;
     --deals: #16a8c7;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     width: 100%;
-    max-width: 928px;
-    margin: 0 auto 18px;
-    padding: 12px 16px 10px;
+    height: 100%;
+    padding: 0 14px;
     border: 1px solid color-mix(in srgb, var(--gog) 45%, transparent);
     border-radius: 12px;
     background:
@@ -513,15 +517,16 @@
     box-shadow: 0 6px 24px color-mix(in srgb, var(--gog) 22%, transparent);
     overflow: hidden;
   }
-  .building-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 9px;
-    font-size: 13px;
+  /* The space is always kept, so the page never moves when the bar comes or goes. */
+  .store-build-slot {
+    width: 100%;
+    max-width: 928px;
+    height: 34px;
+    margin: 0 auto 12px;
   }
   .building-title {
-    flex: 1;
+    font-size: 12.5px;
+    white-space: nowrap;
     font-weight: 700;
     letter-spacing: 0.02em;
   }
@@ -529,25 +534,26 @@
     display: flex;
     align-items: baseline;
     gap: 10px;
-    font-size: 12px;
+    font-size: 11px;
+    white-space: nowrap;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
   .building-step b {
     min-width: 3ch;
     text-align: right;
-    font-size: 14px;
+    font-size: 12.5px;
     color: var(--text);
   }
   .building-bars {
     display: flex;
     align-items: flex-end;
     gap: 2px;
-    height: 16px;
+    height: 14px;
   }
   .building-bars i {
     width: 3px;
-    height: 60%;
+    height: 100%;
     border-radius: 2px;
     background: var(--deals);
   }
@@ -562,16 +568,34 @@
   }
   .building-track {
     position: relative;
-    height: 12px;
-    border-radius: 6px;
+    flex: 1;
+    height: 8px;
+    border-radius: 4px;
     background: #0007;
     box-shadow: inset 0 1px 3px #000a;
   }
-  .building-fill {
-    position: relative;
-    display: block;
-    height: 100%;
-    border-radius: 6px;
+  /* Everything that moves uses transforms only, so it runs on the GPU at the
+     display's full rate. The coloured bar is revealed by sliding a window
+     across it, not by resizing it. */
+  .building-track {
+    overflow: hidden;
+  }
+  .building-reveal,
+  .building-colors,
+  .building-sparkrail {
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+  }
+  .building-reveal {
+    overflow: hidden;
+    border-radius: 4px;
+    transform: translateX(calc((var(--p) - 1) * 100%));
+    box-shadow: 0 0 14px color-mix(in srgb, var(--gog) 70%, transparent);
+  }
+  .building-colors {
+    overflow: hidden;
+    transform: translateX(calc((1 - var(--p)) * 100%));
     background: linear-gradient(
       90deg,
       var(--steam),
@@ -579,30 +603,31 @@
       var(--itch) 68%,
       var(--deals)
     );
-    background-size: 100% 100%;
-    transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-    box-shadow: 0 0 14px color-mix(in srgb, var(--gog) 70%, transparent);
+  }
+  .building-sparkrail {
+    transform: translateX(calc((var(--p) - 1) * 100%));
   }
   .building-spark {
     position: absolute;
-    right: -5px;
+    right: -6px;
     top: 50%;
-    width: 14px;
-    height: 14px;
-    margin-top: -7px;
+    width: 12px;
+    height: 12px;
+    margin-top: -6px;
     border-radius: 50%;
     background: radial-gradient(circle, #fff, #fff0 70%);
   }
-  .building-note {
-    margin: 8px 0 0;
-    font-size: 11px;
-    color: var(--faint);
+  :global(html.motion) .building-reveal,
+  :global(html.motion) .building-colors,
+  :global(html.motion) .building-sparkrail {
+    transition: transform 1.2s cubic-bezier(0.25, 0.8, 0.3, 1);
   }
   :global(html.motion) .store-building {
     animation: building-glow 2.4s ease-in-out infinite;
   }
   :global(html.motion) .building-bars i {
     animation: building-eq 0.9s ease-in-out infinite;
+    will-change: transform;
   }
   :global(html.motion) .building-bars i:nth-child(2) {
     animation-delay: -0.3s;
@@ -612,6 +637,28 @@
   }
   :global(html.motion) .building-bars i:nth-child(4) {
     animation-delay: -0.15s;
+  }
+  :global(html.motion) .building-colors::before {
+    content: "";
+    position: absolute;
+    inset: 0 -24px 0 0;
+    background: repeating-linear-gradient(-45deg, #fff5 0 8px, #fff0 8px 16px);
+    animation: building-stripes 0.5s linear infinite;
+    will-change: transform;
+  }
+  :global(html.motion) .building-colors::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    background: linear-gradient(100deg, #fff0, #fffa, #fff0);
+    animation: building-sweep 1.3s ease-in-out infinite;
+    will-change: transform;
+  }
+  :global(html.motion) .building-spark {
+    animation: building-pulse 0.9s ease-in-out infinite;
   }
   :global(html.motion) .building-title {
     background: linear-gradient(
@@ -626,38 +673,13 @@
     color: transparent;
     animation: building-text 2.2s linear infinite;
   }
-  :global(html.motion) .building-fill::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: repeating-linear-gradient(
-      -45deg,
-      #fff3 0 8px,
-      #fff0 8px 16px
-    );
-    background-size: 22.6px 22.6px;
-    animation: building-stripes 0.8s linear infinite;
-  }
-  :global(html.motion) .building-fill::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(100deg, #fff0 30%, #fff6 50%, #fff0 70%);
-    background-size: 220% 100%;
-    animation: building-sweep 1.8s ease-in-out infinite;
-  }
-  :global(html.motion) .building-spark {
-    animation: building-pulse 0.9s ease-in-out infinite;
-  }
   @keyframes building-eq {
     0%,
     100% {
-      height: 25%;
+      transform: scaleY(0.4);
     }
     50% {
-      height: 100%;
+      transform: scaleY(1.6);
     }
   }
   @keyframes building-text {
@@ -667,15 +689,15 @@
   }
   @keyframes building-stripes {
     to {
-      background-position: 22.6px 0;
+      transform: translateX(-22.63px);
     }
   }
   @keyframes building-sweep {
     from {
-      background-position: 120% 0;
+      transform: translateX(-100%);
     }
     to {
-      background-position: -120% 0;
+      transform: translateX(350%);
     }
   }
   @keyframes building-pulse {
@@ -705,7 +727,7 @@
     display: flex;
     justify-content: center;
     gap: 12px;
-    margin-bottom: 18px;
+    margin-bottom: 10px;
   }
   .store-fronts button {
     --brand: #2a75bb;

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.13.4 · December 17, 2026
+
+### Store
+
+- The "Building your storefront" bar is slimmer and its space is always kept, so the page no longer moves when it appears or disappears.
+- The bar's motion runs on the graphics card for smooth movement, and is bolder.
+- Fixed: the bar looked still on PCs with Windows animation effects off. It now follows the app's own Animations setting instead.
+
+[Compare v0.13.3 and v0.13.4](https://github.com/Clappingfetus/SlopLauncher/compare/v0.13.3...v0.13.4).
+
 ## v0.13.3 · December 17, 2026
 
 ### Store
