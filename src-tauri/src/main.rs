@@ -1324,6 +1324,8 @@ fn main() {
             emulation::roms::scan_rom_folder,
             emulation::roms::add_emulated_batch,
             emulation::roms::inspect_dropped,
+            emulation::achievements::enable_emulator_achievements,
+            retroachievements::match_retroachievements,
             launch_game,
             game_files::browse_game_files,
             uninstall::plan_uninstall,

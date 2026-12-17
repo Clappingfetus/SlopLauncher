@@ -233,7 +233,7 @@ fn out_has_sheet_for(file: &Path, stem: &Option<std::ffi::OsString>) -> bool {
             .unwrap_or(false)
     })
 }
-fn known_paths(db: &rusqlite::Connection) -> HashSet<String> {
+pub(crate) fn known_paths(db: &rusqlite::Connection) -> HashSet<String> {
     let mut known = HashSet::new();
     if let Ok(mut q) = db.prepare("SELECT data FROM games") {
         if let Ok(rows) = q.query_map([], |r| r.get::<_, String>(0)) {

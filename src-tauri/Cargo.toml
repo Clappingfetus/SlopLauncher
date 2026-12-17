@@ -21,6 +21,7 @@ uuid = { version = "1", features = ["v4"] }
 rfd = "0.15"
 regex = "1"
 sha2 = "0.10"
+md-5 = "0.10"
 base64 = "0.22"
 flate2 = "1"
 crc32fast = "1"

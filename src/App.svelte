@@ -668,6 +668,27 @@
       ? providers.revision
       : (steamAchievementAccount?.revision ?? 0),
   );
+  async function matchRetroFile() {
+    const game = selected;
+    const copy = game && preferredCopy(game);
+    const emulation = copy?.source === "emulated" ? copy.emulation : undefined;
+    if (!game || !copy || !emulation) throw new Error("Select an emulated game.");
+    const expected = identity(game, "retroachievements", achievementRevision);
+    const found = await api.matchRetroAchievements(
+      emulation.gamePath,
+      emulation.platform,
+      achievementRevision,
+    );
+    // The game may have been removed or rematched while the lookup ran.
+    if (
+      !selected ||
+      selected.id !== game.id ||
+      identity(selected, "retroachievements", achievementRevision) !== expected
+    )
+      return "";
+    linkRetroAchievements(game.id, copy.id, found.gameId);
+    return `Linked to ${found.title}.`;
+  }
   function linkRetroAchievements(
     gameId: string,
     copyId: string,
@@ -4792,6 +4813,9 @@
                     const copy = preferredCopy(selected!);
                     if (copy) linkRetroAchievements(selected!.id, copy.id, id);
                   }}
+                  onrom={achievementProvider === "retroachievements"
+                    ? matchRetroFile
+                    : undefined}
                   busy={enrichmentProgress.active.some(
                     (j) =>
                       j.provider === achievementProvider &&

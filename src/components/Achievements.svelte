@@ -8,6 +8,7 @@
     game,
     provider = "achievements",
     onmatch = () => {},
+    onrom,
     revision,
     connected,
     enabled,
@@ -17,6 +18,7 @@
     game: Game;
     provider?: "achievements" | "retroachievements";
     onmatch?: (id: number | undefined) => void;
+    onrom?: () => Promise<string>;
     revision: number;
     connected: boolean;
     enabled: boolean;
@@ -211,6 +213,7 @@
     <RetroAchievementLink
       gameId={preferredCopy(game)?.emulation?.retroAchievementsGameId}
       onchange={onmatch}
+      {onrom}
     />
     <p class="achievement-message">
       Unlocks are earned in a RetroAchievements-compatible emulator. Enable its

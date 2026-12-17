@@ -114,3 +114,116 @@ pub async fn lookup(game:&Game,revision:u64,state:&AppState)->Result<ResultData,
     #[test] fn rejects_mismatches_and_missing_progress(){assert!(parse(&response(),43,"ps2","u").unwrap_err().starts_with("needs-match:"));assert!(parse(&response(),42,"ps1","u").is_err());assert!(parse(&json!([]),42,"ps2","u").is_err());let mut v=response();v.as_object_mut().unwrap().remove("NumAwardedToUser");let data=parse(&v,42,"ps2","u").unwrap();assert_eq!(data["achievements"]["progressAvailable"],false);assert!(data["achievements"]["items"][0].get("unlocked").is_none());}
     #[test] fn credentials_keep_secrets_out_of_public_status_and_require_complete_input(){let mut c=Credentials::default();assert!(c.update(Input{username:Some("player".into()),api_key:None}).is_err());assert!(!c.configured());assert!(!c.update(Input{username:None,api_key:None}).unwrap());}
 }
+
+// ---- Matching a game file to its achievement set by hash --------------------
+use md5::{Digest, Md5};
+use tauri::State;
+
+/// Consoles whose RetroAchievements hash is a plain MD5 of the file (after
+/// removing a copier header). Disc systems use special hashes and are not matched here.
+const HASHED: &[&str] = &[
+    "nes", "snes", "n64", "gb", "gbc", "gba", "genesis", "mastersystem", "gamegear", "sega32x",
+    "virtualboy", "colecovision", "ngp", "wonderswan", "atari2600", "atari7800", "lynx", "pcengine",
+];
+const MAX_ROM: u64 = 64 * 1024 * 1024;
+
+/// The RetroAchievements hash of a game file, or None when this console is not supported.
+pub fn rom_hash(platform: &str, data: &[u8]) -> Option<String> {
+    if !HASHED.contains(&platform) {
+        return None;
+    }
+    let body: Vec<u8> = match platform {
+        "nes" if data.starts_with(b"NES\x1a") => data.get(16..)?.to_vec(),
+        "snes" if data.len() % 1024 == 512 => data[512..].to_vec(),
+        "pcengine" if data.len() % 131072 == 512 => data[512..].to_vec(),
+        "atari7800" if data.get(1..10) == Some(b"ATARI7800") => data.get(128..)?.to_vec(),
+        "lynx" if data.starts_with(b"LYNX") => data.get(64..)?.to_vec(),
+        "n64" => match data.get(0..4)? {
+            [0x80, 0x37, 0x12, 0x40] => data.to_vec(),
+            [0x37, 0x80, 0x40, 0x12] => data.chunks(2).flat_map(|c| c.iter().rev().copied().collect::<Vec<_>>()).collect(),
+            [0x40, 0x12, 0x37, 0x80] => data.chunks(4).flat_map(|c| c.iter().rev().copied().collect::<Vec<_>>()).collect(),
+            _ => return None,
+        },
+        _ => data.to_vec(),
+    };
+    if body.is_empty() {
+        return None;
+    }
+    Some(Md5::digest(&body).iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Hash lists are large and change rarely, so keep one per console for a week.
+async fn hash_list(state: &AppState, c: &Credentials, revision: u64, console: u64) -> Result<Vec<(String, u32, String)>, String> {
+    let key = format!("hash-list:{console}:{}", c.user_id);
+    if let Ok(db) = state.db.lock() {
+        if let Ok(raw) = db.query_row("SELECT data FROM provider_cache WHERE provider='retroachievements' AND identity=?1 AND revision=?2 AND expires>?3", params![key, revision, now()], |r| r.get::<_, String>(0)) {
+            if let Ok(list) = serde_json::from_str(&raw) {
+                return Ok(list);
+            }
+        }
+    }
+    let v = request(state, c, "API_GetGameList.php", &[("i", &console.to_string()), ("h", "1"), ("f", "1")]).await?;
+    let games = v.as_array().ok_or("RetroAchievements returned an unreadable game list.")?;
+    let mut list = vec![];
+    for g in games {
+        let (Some(id), Some(title)) = (number(&g["ID"]).filter(|n| *n > 0 && *n < u32::MAX as u64), g["Title"].as_str()) else { continue };
+        for h in g["Hashes"].as_array().into_iter().flatten().filter_map(|h| h.as_str()) {
+            list.push((h.to_ascii_lowercase(), id as u32, title.to_string()));
+        }
+    }
+    state.providers.retro_access(revision)?;
+    if let (Ok(db), Ok(text)) = (state.db.lock(), serde_json::to_string(&list)) {
+        let _ = db.execute("INSERT OR REPLACE INTO provider_cache(provider,identity,revision,data,expires)VALUES('retroachievements',?1,?2,?3,?4)", params![key, revision, text, now() + 7 * 86_400_000]);
+    }
+    Ok(list)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Matched {
+    pub game_id: u32,
+    pub title: String,
+}
+/// Finds the achievement set for one game file in the library. Runs only when the
+/// person asks; nothing is hashed in the background.
+#[tauri::command]
+pub async fn match_retroachievements(path: String, platform: String, revision: u64, state: State<'_, AppState>) -> Result<Matched, String> {
+    let c = state.providers.retro_access(revision)?;
+    let console = crate::emulation::retroachievements_console(&platform).filter(|_| HASHED.contains(&platform.as_str()))
+        .ok_or("Automatic matching is not available for this system yet. Paste its RetroAchievements page instead.")?;
+    let file = std::path::PathBuf::from(&path);
+    let in_library = {
+        let db = state.db.lock().map_err(|_| "Library is busy")?;
+        crate::emulation::roms::known_paths(&db).contains(&path.to_ascii_lowercase())
+    };
+    if !in_library || !file.is_file() {
+        return Err("That game file is not in your library or could not be found.".into());
+    }
+    let hash = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
+        let meta = std::fs::metadata(&file).map_err(|_| "The game file could not be read.".to_string())?;
+        if meta.len() > MAX_ROM {
+            return Err("This file is too large to match automatically. Paste its RetroAchievements page instead.".into());
+        }
+        let data = std::fs::read(&file).map_err(|_| "The game file could not be read.".to_string())?;
+        Ok(rom_hash(&platform, &data))
+    }).await.map_err(|_| "Matching was interrupted.")??
+    .ok_or("This file type could not be hashed. Zipped or unusual dumps need a manual link.")?;
+    let list = hash_list(&state, &c, revision, console).await?;
+    list.into_iter().find(|(h, _, _)| *h == hash).map(|(_, game_id, title)| Matched { game_id, title })
+        .ok_or_else(|| "RetroAchievements has no achievement set for this exact file. Another dump or region may match, or paste its page.".into())
+}
+
+#[cfg(test)] mod hash_tests {
+    use super::*;
+    #[test] fn headers_are_ignored_and_n64_orders_are_normalised(){
+        let body=vec![7u8;1024];
+        let mut nes=b"NES\x1a".to_vec();nes.extend_from_slice(&[0;12]);nes.extend_from_slice(&body);
+        assert_eq!(rom_hash("nes",&nes),rom_hash("gb",&body));
+        let mut snes=vec![0u8;512];snes.extend_from_slice(&body);
+        assert_eq!(rom_hash("snes",&snes),rom_hash("gb",&body));
+        let z=[0x80,0x37,0x12,0x40,1,2,3,4];let v=[0x37,0x80,0x40,0x12,2,1,4,3];let n=[0x40,0x12,0x37,0x80,4,3,2,1];
+        assert_eq!(rom_hash("n64",&z),rom_hash("n64",&v));assert_eq!(rom_hash("n64",&z),rom_hash("n64",&n));
+        assert_eq!(rom_hash("ps1",&body),None);
+        assert_eq!(rom_hash("gb",b"abc").unwrap(),"900150983cd24fb0d6963f7d28e17f72");
+    }
+}

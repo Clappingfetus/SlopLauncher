@@ -88,6 +88,18 @@ export function sendDroppedFiles(files: File[]): boolean {
   webview.postMessageWithAdditionalObjects("sloplauncher:file-drop", files);
   return true;
 }
+export async function matchRetroAchievements(
+  path: string,
+  platform: ConsoleId,
+  revision: number,
+): Promise<{ gameId: number; title: string }> {
+  if (!desktop) throw new Error("Match games in the desktop app.");
+  return invoke("match_retroachievements", { path, platform, revision });
+}
+export async function enableEmulatorAchievements(profileId: string): Promise<string> {
+  if (!desktop) throw new Error("Change emulator settings in the desktop app.");
+  return invoke("enable_emulator_achievements", { profileId });
+}
 export async function openEmulatorSite(kind: string): Promise<void> {
   if (!desktop) throw new Error("Open emulator sites in the desktop app.");
   await invoke("open_emulator_site", { kind });

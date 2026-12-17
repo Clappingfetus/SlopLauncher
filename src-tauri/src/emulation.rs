@@ -8,6 +8,7 @@ use std::{
 };
 use tauri::State;
 
+pub mod achievements;
 pub mod roms;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

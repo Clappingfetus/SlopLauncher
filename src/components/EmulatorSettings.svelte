@@ -23,6 +23,17 @@
     onchange: (profiles: EmulatorProfile[]) => Promise<void>;
     disabled?: boolean;
   } = $props();
+  let raNote = $state(""),
+    raError = $state("");
+  const raKinds = ["retroarch", "duckstation", "pcsx2"];
+  async function turnOnAchievements() {
+    raNote = raError = "";
+    try {
+      raNote = await api.enableEmulatorAchievements(id);
+    } catch (e) {
+      raError = String(e);
+    }
+  }
   let editing = $state(false),
     id = $state(""),
     name = $state(""),
@@ -70,6 +81,7 @@
     fileTypes = (profile?.extensions ?? []).join(", ");
     workingDir = profile?.workingDir ?? "";
     error = "";
+    raNote = raError = "";
     editing = true;
   }
   function preset(next: EmulatorKind) {
@@ -350,6 +362,22 @@
             </div></label
           >
         </details>
+        {#if raKinds.includes(kind) && profiles.some((p) => p.id === id && p.kind === kind)}
+          <div class="ra-box">
+            <div>
+              <strong>RetroAchievements</strong>
+              <p class="field-hint">
+                Switch on this emulator's own RetroAchievements setting. You
+                still sign in inside the emulator; this app never sees that login.
+              </p>
+            </div>
+            <button type="button" class="secondary-button" onclick={turnOnAchievements}
+              >Turn on in emulator</button
+            >
+          </div>
+          {#if raNote}<p class="field-hint" role="status">{raNote}</p>{/if}
+          {#if raError}<p class="form-error" role="alert">{raError}</p>{/if}
+        {/if}
         <div class="editor-actions">
           <button
             class="secondary-button"
@@ -630,5 +658,18 @@
   textarea {
     font-family: ui-monospace, monospace;
     font-size: 12px;
+  }
+  .ra-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    margin-top: 10px;
+  }
+  .ra-box p {
+    margin: 4px 0 0;
   }
 </style>

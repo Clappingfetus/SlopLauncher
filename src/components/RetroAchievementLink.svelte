@@ -3,9 +3,29 @@
   let {
     gameId,
     onchange,
-  }: { gameId?: number; onchange: (id: number | undefined) => void } = $props();
+    onrom,
+  }: {
+    gameId?: number;
+    onchange: (id: number | undefined) => void;
+    /** Looks the game file up by its hash; resolves to a message to show. */
+    onrom?: () => Promise<string>;
+  } = $props();
   let value = $state(""),
-    error = $state("");
+    error = $state(""),
+    note = $state(""),
+    finding = $state(false);
+  async function findByRom() {
+    if (!onrom || finding) return;
+    finding = true;
+    error = note = "";
+    try {
+      note = await onrom();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      finding = false;
+    }
+  }
   function save() {
     const id = retroGameId(value);
     if (!id) {
@@ -42,12 +62,19 @@
       /></label
     >
     <button class="secondary-button" type="submit">Link achievement set</button>
+    {#if onrom}<button
+        class="secondary-button"
+        type="button"
+        disabled={finding}
+        onclick={findByRom}>{finding ? "Matching…" : "Match from game file"}</button
+      >{/if}
     {#if gameId}<button
         class="text-button"
         type="button"
         onclick={() => onchange(undefined)}>Unlink achievement set</button
       >{/if}
   </form>
+  {#if note}<p role="status">{note}</p>{/if}
   {#if error}<p class="form-error" role="alert">{error}</p>{/if}
 </details>
 
