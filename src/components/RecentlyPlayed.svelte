@@ -85,6 +85,13 @@
     width: 100%;
     height: 100%;
   }
+  /* A plain cover's wrapper takes no box, so the picture needs its own size. */
+  .art :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
   .resume {
     position: absolute;
     right: 5px;
