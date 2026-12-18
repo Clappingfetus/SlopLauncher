@@ -17,6 +17,7 @@
 - An emulated game's menu has Continue, which loads its latest save state, and Play with, which tries another core or emulator.
 - Your RetroArch screenshots appear on the game's page.
 - LaunchBox Games Database is a new source of box art, details and community scores for emulated games. Download it from Settings.
+- Removing a game from the library no longer stalls a large library.
 - Recently played covers are the same size as the rest of the library, with a line between the two.
 - Find game details on an emulated game can search by its title or by its file name.
 - Game pages show more review scores: IGDB critics and players, magazine and site scores from Wikipedia, and ScreenScraper's community score. Games from consoles before the Xbox 360 generation show these in place of PC store ratings.

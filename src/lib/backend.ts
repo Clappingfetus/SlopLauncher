@@ -397,6 +397,13 @@ export async function saveLibrary(library: Library) {
   if (desktop) await invoke("save_library", { library });
   else localStorage.setItem(storageKey, JSON.stringify(library));
 }
+export async function removeGames(ids: string[]) {
+  if (desktop) return invoke<void>("remove_games", { ids });
+  const library = await loadLibrary();
+  const drop = new Set(ids);
+  library.games = library.games.filter((g) => !drop.has(g.id));
+  localStorage.setItem(storageKey, JSON.stringify(library));
+}
 export async function saveTheme(theme: ThemeId) {
   if (desktop) await invoke("save_theme", { theme });
   else {

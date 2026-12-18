@@ -470,6 +470,30 @@ async fn save_library(library: Library, app: tauri::AppHandle) -> Result<(), Str
     .await
     .map_err(err)?
 }
+/// Removal sends only ids: rewriting a large library to drop one game stalls the window.
+#[tauri::command]
+async fn remove_games(ids: Vec<String>, app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut db = state.db.lock().map_err(err)?;
+        delete_games(&ids, &mut db)
+    })
+    .await
+    .map_err(err)?
+}
+fn delete_games(ids: &[String], db: &mut Connection) -> Result<(), String> {
+    if ids.len() > 100_000 || ids.iter().any(|id| id.is_empty() || id.len() > 512) {
+        return Err("Invalid game removal".into());
+    }
+    let tx = db.transaction().map_err(err)?;
+    for id in ids {
+        tx.prepare_cached("DELETE FROM games WHERE id=?1")
+            .map_err(err)?
+            .execute([id])
+            .map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
 #[tauri::command]
 async fn save_enrichment(games: Vec<Game>, app: tauri::AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1327,6 +1351,7 @@ fn main() {
             banishment::banish_games,
             banishment::unbanish_games,
             save_library,
+            remove_games,
             save_settings,
             save_game_flags,
             save_enrichment,
@@ -1408,6 +1433,18 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn removal_deletes_only_the_named_games() {
+        use super::*;
+        let mut db = db_open(Path::new(":memory:")).unwrap();
+        for id in ["a", "b"] {
+            db.execute("INSERT INTO games(id,data)VALUES(?1,'{}')", [id]).unwrap();
+        }
+        delete_games(&["a".into(), "missing".into()], &mut db).unwrap();
+        let left: String = db.query_row("SELECT group_concat(id) FROM games", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, "b");
+        assert!(delete_games(&[String::new()], &mut db).is_err());
+    }
     #[test]
     fn startup_response_matches_typed_reads_after_edits_and_rejects_bad_rows() {
         use super::*;

@@ -1696,6 +1696,26 @@
         notify(`Could not save your library: ${e}`, true);
       });
   }
+  /** Saves a removal by id. A full save copies every game and stalls a large library. */
+  function persistRemoval(ids: string[]) {
+    if (demoMode || !ready) return;
+    scraped.flush();
+    for (const id of ids) {
+      dirtyEnrichment.delete(id);
+      dirtyMetadataAttempts.delete(id);
+    }
+    saveStatus = "saving";
+    persistence = persistence
+      .catch(() => {})
+      .then(() => api.removeGames(ids))
+      .then(() => saved())
+      .catch((e) => {
+        failed(["library"]);
+        notify(`Could not save your library: ${e}`, true);
+      });
+    // Collections may have lost the game.
+    persistSettings();
+  }
   function persistSettings() {
     if (demoMode || !ready) return;
     saveStatus = "saving";
@@ -1836,7 +1856,7 @@
       selectedId = null;
       window.history.replaceState({}, "");
     }
-    persist();
+    persistRemoval([...drop]);
     notify(
       `${removed.length} ${removed.length === 1 ? "game" : "games"} removed from the library. Game files were kept.`,
       false,
@@ -1866,13 +1886,13 @@
       )
     )
       return;
-    const title = selected.title;
+    const { id, title } = selected;
     if (settings.collections)
-      settings.collections = withoutGame(settings.collections, selected.id);
-    games = games.filter((g) => g.id !== selectedId);
+      settings.collections = withoutGame(settings.collections, id);
+    games = games.filter((g) => g.id !== id);
     selectedId = null;
     window.history.replaceState({}, "");
-    persist();
+    persistRemoval([id]);
     closeModal();
     notify(`${title} removed from the library. Game files were kept.`);
   }
