@@ -10,6 +10,7 @@
     currentResult(game, "screenscraper", revision)?.data,
   );
   let thumbnails = $derived(currentResult(game, "libretro", revision)?.data);
+  let launchbox = $derived(currentResult(game, "launchbox", revision)?.data);
   let igdb = $derived(currentResult(game, "igdb", revision)?.data);
   let steamgriddb = $derived(
     currentResult(game, "steamgriddb", revision)?.data,
@@ -40,6 +41,12 @@
         key: "libretro",
         url: thumbnails.url,
         label: "Box art from libretro-thumbnails",
+      });
+    if (launchbox?.url)
+      credits.push({
+        key: "launchbox",
+        url: launchbox.url,
+        label: "Game information & artwork from LaunchBox Games Database",
       });
     if (igdb?.url)
       credits.push({

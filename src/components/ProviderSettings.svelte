@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import ConnectionHelp from "./ConnectionHelp.svelte";
+  import LaunchboxSettings from "./LaunchboxSettings.svelte";
   import type { ProviderSetupId } from "../lib/setup";
   import { ExternalLink, LoaderCircle } from "@lucide/svelte";
   import type { ProviderStatus, ProviderConfigInput } from "../lib/types";
@@ -127,6 +128,7 @@
     <p>Enriches every game, including future imports and manual additions.</p>
   {/if}
   {#if status.warning}<p class="form-error">{status.warning}</p>{/if}
+  {#if !only}<LaunchboxSettings {onchange} />{/if}
   {#if !only || only === "steamgriddb"}
     <div class="provider-setting">
       <div class="provider-setting-title">

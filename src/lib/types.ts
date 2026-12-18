@@ -114,7 +114,7 @@ export interface ArtworkAsset {
   page?: string;
 }
 export interface ArtworkChoice extends ArtworkAsset {
-  source: "steamgriddb" | "igdb" | "screenscraper" | "libretro" | "store" | "file";
+  source: "steamgriddb" | "igdb" | "screenscraper" | "libretro" | "launchbox" | "store" | "file";
   identity: string;
   selectedAt: number;
 }
@@ -131,6 +131,7 @@ export const providerIds = [
   "stores",
   "screenscraper",
   "libretro",
+  "launchbox",
   "wikipedia",
   "reviews-steam",
   "reviews-gog",
@@ -214,6 +215,7 @@ export interface ProviderStatus {
   retroAchievementsConfigured?: boolean;
   retroAchievementsUsername?: string;
   screenScraperConfigured?: boolean;
+  launchboxInstalled?: boolean;
   revision: number;
   steamGridDbConfigured: boolean;
   igdbConfigured: boolean;

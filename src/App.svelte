@@ -1561,6 +1561,7 @@
       providers.igdbConfigured,
       providers.steamGridDbConfigured,
       providers.screenScraperConfigured,
+      providers.launchboxInstalled,
       providers.retroAchievementsConfigured,
       settings.autoFillGaps,
       manualMetadataRevision,

@@ -37,6 +37,7 @@ pub struct Status {
     retro_achievements_configured: bool,
     retro_achievements_username: Option<String>,
     screen_scraper_configured: bool,
+    launchbox_installed: bool,
     revision: u64,
     steam_grid_db_configured: bool,
     igdb_configured: bool,
@@ -194,6 +195,7 @@ fn status(c: &Credentials) -> Status {
         retro_achievements_configured: c.retro_achievements.configured(),
         retro_achievements_username: c.retro_achievements.configured().then(||c.retro_achievements.username.clone()),
         screen_scraper_configured: c.screen_scraper.configured(),
+        launchbox_installed: crate::launchbox::installed(),
         revision: c.revision,
         steam_grid_db_configured: !c.steam_grid_db_key.is_empty(),
         igdb_configured: !c.igdb_client_id.is_empty() && !c.igdb_client_secret.is_empty(),
@@ -981,6 +983,10 @@ pub async fn search_artwork(query: String, platform: String, slot: String, state
                 .collect()
         })
     };
+    let launchbox: Result<Vec<FoundArtwork>, String> = Ok(crate::launchbox::search(q, &platform, cover)
+        .into_iter()
+        .map(|(title, url, page)| FoundArtwork { source: "launchbox", url, title, page: Some(page), author: None })
+        .collect());
     let (libretro, igdb, grid) = futures_util::future::join3(
         libretro,
         igdb_artwork(q, cover, &state, &c),
@@ -988,7 +994,7 @@ pub async fn search_artwork(query: String, platform: String, slot: String, state
     )
     .await;
     let mut search = ArtworkSearch { results: Vec::new(), errors: Vec::new() };
-    for found in [libretro, igdb, grid] {
+    for found in [libretro, launchbox, igdb, grid] {
         match found {
             Ok(rows) => search.results.extend(rows),
             Err(message) if message.starts_with("rate-limit:") => {
@@ -1085,6 +1091,7 @@ pub async fn enrich_provider(
         "stores",
         "screenscraper",
         "libretro",
+        "launchbox",
         "reviews-steam", "reviews-gog", "reviews-metacritic", "reviews-opencritic", "reviews-itch",
         "wikipedia",
     ]
@@ -1141,6 +1148,14 @@ pub async fn enrich_provider(
                 data,
                 None,
             )
+        }),
+        "launchbox" => Ok(if !crate::launchbox::installed() {
+            result("needs-key", None, Some("Download the LaunchBox database in Settings."))
+        } else {
+            match crate::launchbox::lookup(&game) {
+                Some(data) => result("ready", Some(data), None),
+                None => result("not-found", None, None),
+            }
         }),
         "stores" => {
             state.providers.pace("stores").await;

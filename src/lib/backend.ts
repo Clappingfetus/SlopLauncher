@@ -236,6 +236,24 @@ export async function providerStatus(): Promise<ProviderStatus> {
     ? invoke("provider_status")
     : { revision: 0, steamGridDbConfigured: false, igdbConfigured: false };
 }
+export interface LaunchboxStatus {
+  installed: boolean;
+  games: number;
+  updatedAt: number;
+}
+export async function launchboxStatus(): Promise<LaunchboxStatus> {
+  return desktop
+    ? invoke("launchbox_status")
+    : { installed: false, games: 0, updatedAt: 0 };
+}
+export async function downloadLaunchbox(): Promise<LaunchboxStatus> {
+  if (!desktop) throw new Error("Download the database in the desktop app.");
+  return invoke("download_launchbox");
+}
+export async function removeLaunchbox(): Promise<LaunchboxStatus> {
+  if (!desktop) throw new Error("Remove the database in the desktop app.");
+  return invoke("remove_launchbox");
+}
 export async function saveProviderConfig(
   input: ProviderConfigInput,
 ): Promise<ProviderStatus> {

@@ -74,7 +74,7 @@ pub fn repositories(platform: &str) -> &'static [&'static str] {
 }
 
 /// Comparable title: no region or dump tags, punctuation, or "the"/"and".
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     let mut depth = 0u32;
     let mut plain = String::new();
     for c in name.chars() {

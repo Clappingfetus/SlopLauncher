@@ -104,7 +104,7 @@
           ? "Original artwork"
           : "Original / store artwork",
       });
-    for (const source of ["screenscraper", "libretro", "igdb", "steamgriddb"] as const) {
+    for (const source of ["screenscraper", "libretro", "launchbox", "igdb", "steamgriddb"] as const) {
       const data = currentResult(game, source, revision)?.data;
       const label =
         source === "steamgriddb"
@@ -113,6 +113,8 @@
             ? "IGDB"
             : source === "libretro"
               ? "Libretro box art"
+              : source === "launchbox"
+                ? "LaunchBox"
               : "ScreenScraper";
       const assets =
         source === "steamgriddb"

@@ -341,13 +341,13 @@ describe("continuous enrichment queue", () => {
     h.queue.reconcile(h.games);
     await tick();
     for (const provider of providerIds.filter(
-      (p) => p !== "stores" && p !== "screenscraper" && p !== "libretro",
+      (p) => !["stores", "screenscraper", "libretro", "launchbox"].includes(p),
     ))
       expect(
         h.fetch.mock.calls.some(([g, p]) => g.id === "b" && p === provider),
       ).toBe(true);
     expect(h.fetch.mock.calls.filter(([g]) => g.id === "a")).toHaveLength(
-      providerIds.length - 3,
+      providerIds.length - 4,
     );
     h.queue.clear();
   });

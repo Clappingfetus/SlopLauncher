@@ -119,6 +119,10 @@ export function presentGame(game: Game, revision = 0): Game {
     !game.metadataLocked && isEmulated(game)
       ? currentResult(game, "libretro", revision)?.data
       : undefined;
+  const launchbox =
+    !game.metadataLocked && isEmulated(game)
+      ? currentResult(game, "launchbox", revision)?.data
+      : undefined;
   const native = !game.metadataLocked
     ? game.copies.some((c) => c.source === "gog")
       ? currentResult(game, "stores", revision)?.data
@@ -144,11 +148,15 @@ export function presentGame(game: Game, revision = 0): Game {
   const releaseYear =
     nativeDate !== undefined
       ? new Date(nativeDate).getUTCFullYear()
-      : game.year || ss?.year || native?.year || igdb?.year;
+      : game.year ||
+        ss?.year ||
+        native?.year ||
+        igdb?.year ||
+        launchbox?.year;
   const releasedAt =
     exactReleaseDate(game.releasedAt) ??
     nativeDate ??
-    [igdb?.releasedAt]
+    [igdb?.releasedAt, launchbox?.releasedAt]
       .map(exactReleaseDate)
       .find(
         (at) =>
@@ -161,7 +169,10 @@ export function presentGame(game: Game, revision = 0): Game {
     cover:
       selectedArtwork(game, "cover")?.url ??
       (isEmulated(game)
-        ? (ss?.cover ?? (game.cover || thumbnails?.cover || consoleArt?.cover))
+        ? (ss?.cover ?? (game.cover ||
+          thumbnails?.cover ||
+          launchbox?.cover ||
+          consoleArt?.cover))
         : game.metadataLocked
           ? game.cover
           : artworkCandidates(game, "cover", revision)[0]?.url ||
@@ -169,16 +180,28 @@ export function presentGame(game: Game, revision = 0): Game {
     hero:
       selectedArtwork(game, "hero")?.url ??
       (isEmulated(game)
-        ? (ss?.hero ?? (game.hero || consoleArt?.hero))
+        ? (ss?.hero ?? (game.hero || consoleArt?.hero || launchbox?.hero))
         : game.metadataLocked
           ? game.hero
           : artworkCandidates(game, "hero", revision)[0]?.url || native?.hero),
     description:
-      game.description || ss?.summary || native?.summary || igdb?.summary,
+      game.description ||
+      ss?.summary ||
+      native?.summary ||
+      igdb?.summary ||
+      launchbox?.summary,
     developer:
-      game.developer || ss?.developer || native?.developer || igdb?.developer,
+      game.developer ||
+      ss?.developer ||
+      native?.developer ||
+      igdb?.developer ||
+      launchbox?.developer,
     publisher:
-      game.publisher || ss?.publisher || native?.publisher || igdb?.publisher,
+      game.publisher ||
+      ss?.publisher ||
+      native?.publisher ||
+      igdb?.publisher ||
+      launchbox?.publisher,
     year:
       releasedAt !== undefined
         ? new Date(releasedAt).getUTCFullYear()
@@ -192,14 +215,18 @@ export function presentGame(game: Game, revision = 0): Game {
           ? native.genres
           : igdb?.genres?.length
             ? igdb.genres
-            : game.genres,
+            : launchbox?.genres?.length
+              ? launchbox.genres
+              : game.genres,
     screenshots: game.screenshots.length
       ? game.screenshots
       : native?.screenshots?.length
         ? native.screenshots
         : igdb?.screenshots?.length
           ? igdb.screenshots
-          : game.screenshots,
+          : launchbox?.screenshots?.length
+            ? launchbox.screenshots
+            : game.screenshots,
   };
 }
 // App state replaces changed game objects; unchanged rows retain their presentation.
@@ -401,7 +428,9 @@ export class EnrichmentQueue {
       if (!enabled.includes(provider)) continue;
       if (this.options.shouldFetch?.(game, provider) === false) continue;
       if (
-        (provider === "screenscraper" || provider === "libretro") &&
+        (provider === "screenscraper" ||
+          provider === "libretro" ||
+          provider === "launchbox") &&
         !game.copies.some((c) => c.emulation)
       )
         continue;

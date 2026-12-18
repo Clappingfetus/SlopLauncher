@@ -18,6 +18,7 @@ pub fn allowed_url(input: &str) -> bool {
                         | "cdn.cloudflare.steamstatic.com"
                         | "shared.fastly.steamstatic.com"
                         | "cdn2.steamgriddb.com"
+                        | "images.launchbox-app.com"
                         | "cdn.steamgriddb.com"
                         | "cdn1.epicgames.com"
                         | "cdn2.unrealengine.com"

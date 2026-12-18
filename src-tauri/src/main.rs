@@ -19,6 +19,7 @@ mod game_files;
 mod grouping;
 mod installers;
 mod itch;
+mod launchbox;
 mod libretro;
 mod news;
 mod nexus;
@@ -373,6 +374,7 @@ fn resource_url(url: &str) -> Result<reqwest::Url, String> {
                         | "www.metacritic.com" | "opencritic.com"
                         | "retroachievements.org"
                         | "www.screenscraper.fr"
+                        | "gamesdb.launchbox-app.com"
                         | "howlongtobeat.com"
                         | "www.howlongtobeat.com"
                         | "www.steamgriddb.com"
@@ -576,6 +578,7 @@ fn store_enrichment(games: &[Game], db: &mut Connection) -> Result<(), String> {
                 "steamgriddb",
                 "screenscraper",
                 "libretro",
+                "launchbox",
                 "pcgw",
                 "hltb",
                 "nexus",
@@ -1290,6 +1293,7 @@ fn main() {
             updater::cleanup();
             let artwork_dir = dir.join("artwork");
             std::fs::create_dir_all(&artwork_dir)?;
+            launchbox::init(&dir);
             // Grant the resolved directory after creating it, including on first run.
             app.asset_protocol_scope()
                 .allow_directory(&artwork_dir, true)?;
@@ -1315,6 +1319,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(guard_webview(tauri::generate_handler![
+            launchbox::launchbox_status,
+            launchbox::download_launchbox,
+            launchbox::remove_launchbox,
             load_library,
             banishment::list_banished,
             banishment::banish_games,

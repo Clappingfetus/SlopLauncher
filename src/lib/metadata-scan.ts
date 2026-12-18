@@ -36,7 +36,7 @@ export function baselineMetadata(game: Game): Game {
         metadataScan: {
           identity: discoveryIdentity(game),
           // Newer sources stay unattempted, so older libraries get them once.
-          attempted: metadataProviders.filter((p) => p !== "libretro"),
+          attempted: metadataProviders.filter((p) => p !== "libretro" && p !== "launchbox"),
         },
       };
 }

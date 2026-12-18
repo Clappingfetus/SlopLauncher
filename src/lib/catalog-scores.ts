@@ -21,10 +21,11 @@ export interface Score {
 interface Data {
   url?: string;
   score?: number;
+  scoreCount?: number;
   reviews?: { source: string; score: string }[];
   scores?: { critics?: number; criticCount?: number; players?: number; playerCount?: number };
 }
-type Provider = "igdb" | "screenscraper" | "wikipedia";
+type Provider = "igdb" | "launchbox" | "screenscraper" | "wikipedia";
 const read = (game: Game, provider: Provider, revision: number) =>
   currentResult(game, provider, provider === "wikipedia" ? 0 : revision)?.data as
     | Data
@@ -40,6 +41,19 @@ function fromProvider(provider: Provider, data: Data): Score[] {
   const url = data.url;
   if (provider === "wikipedia")
     return (data.reviews ?? []).map((r) => ({ label: r.source, value: r.score, url }));
+  if (provider === "launchbox")
+    return typeof data.score === "number" && data.score > 0
+      ? [
+          {
+            label: "LaunchBox",
+            value: `${Math.round(data.score * 10) / 10}/5`,
+            note: data.scoreCount
+              ? `${data.scoreCount.toLocaleString()} ratings`
+              : "community",
+            url,
+          },
+        ]
+      : [];
   if (provider === "screenscraper")
     return typeof data.score === "number"
       ? [{ label: "ScreenScraper", value: `${data.score}/20`, note: "community", url }]
@@ -67,7 +81,7 @@ function fromProvider(provider: Provider, data: Data): Score[] {
  */
 export function catalogScores(game: Game, versions: Game[], revision: number): Score[] {
   const others = romKind(game) === "hack" ? [] : versions.filter((v) => romKind(v) !== "hack");
-  return (["igdb", "screenscraper", "wikipedia"] as const).flatMap((provider) => {
+  return (["igdb", "launchbox", "screenscraper", "wikipedia"] as const).flatMap((provider) => {
     for (const candidate of [game, ...others]) {
       const data = read(candidate, provider, revision);
       const rows = data ? fromProvider(provider, data) : [];

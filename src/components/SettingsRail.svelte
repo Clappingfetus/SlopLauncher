@@ -59,6 +59,7 @@
       !!providers.retroAchievementsConfigured,
     ],
     ["ScreenScraper", "Artwork for emulated games", !!providers.screenScraperConfigured],
+    ["LaunchBox database", "Box art and details, kept on this PC", !!providers.launchboxInstalled],
   ] as [string, string, boolean][]);
   const sync = $derived(
     syncHours === 0
