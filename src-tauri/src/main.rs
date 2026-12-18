@@ -19,6 +19,7 @@ mod game_files;
 mod grouping;
 mod installers;
 mod itch;
+mod libretro;
 mod news;
 mod nexus;
 mod providers;
@@ -359,6 +360,8 @@ fn resource_url(url: &str) -> Result<reqwest::Url, String> {
         || parsed.password().is_some()
         || parsed.port().is_some()
         || !(stores::creator_host(parsed.host_str().unwrap_or_default())
+            || (parsed.host_str() == Some("github.com")
+                && parsed.path().starts_with("/libretro-thumbnails/"))
             || matches!(
                 parsed.host_str(),
                 Some(
@@ -568,6 +571,7 @@ fn store_enrichment(games: &[Game], db: &mut Connection) -> Result<(), String> {
                 "igdb",
                 "steamgriddb",
                 "screenscraper",
+                "libretro",
                 "pcgw",
                 "hltb",
                 "nexus",

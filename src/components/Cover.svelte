@@ -94,6 +94,30 @@
       request.release();
     };
   });
+  // Without usable box art, a blurred screenshot keeps the tile recognisable.
+  let shot = $derived(
+    !hero && !preview && !url ? game.screenshots[0] || game.hero : undefined,
+  );
+  let backdrop = $state({ url: "", src: "" });
+  $effect(() => {
+    void reconnect;
+    const current = shot;
+    if (!current) return;
+    let live = true;
+    const request = acquireArtwork(current, thumbnail, priority);
+    request.promise
+      .then((src) => {
+        if (live) backdrop = { url: current, src };
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      request.release();
+    };
+  });
+  let shape = $state({ src: "", wide: false });
+  // Box art that is not portrait is shown whole instead of being cropped.
+  let framed = $derived(!hero && shape.wide && shape.src === display);
   let lastOnline = untrack(() => $onlineVersion);
   $effect(() => {
     const version = $onlineVersion;
@@ -112,12 +136,20 @@
   });
 </script>
 
-{#if display && !failed}<img
+{#snippet art()}<img
     src={display}
+    class="box-art"
     class:artwork-reveal={reveal && resolved.key === key}
     alt=""
     loading="eager"
     decoding="async"
+    onload={(event) => {
+      const image = event.currentTarget as HTMLImageElement;
+      shape = {
+        src: image.getAttribute("src") ?? "",
+        wide: image.naturalWidth > image.naturalHeight * 1.05,
+      };
+    }}
     onerror={() => {
       failure = key;
       if (url) {
@@ -126,7 +158,68 @@
       }
       rejectCurrent();
     }}
-  />{:else}<div class="cover-fallback" class:loading-art={url && !failed}>
-    <Gamepad2 size={hero ? 48 : 28} strokeWidth={1} />
+  />{/snippet}
+
+{#if display && !failed}<span class="cover-frame" class:framed>
+    {#if framed}<img class="frame-blur" src={display} alt="" />{/if}
+    {@render art()}
+  </span>{:else}<div
+    class="cover-fallback"
+    class:loading-art={url && !failed}
+    class:with-shot={shot && backdrop.url === shot}
+  >
+    {#if shot && backdrop.url === shot}<img
+        class="shot-blur"
+        src={backdrop.src}
+        alt=""
+        onerror={() => (backdrop = { url: "", src: "" })}
+      />{:else}<Gamepad2 size={hero ? 48 : 28} strokeWidth={1} />{/if}
     <span>{preview && !url ? "Preview unavailable" : game.title}</span>
   </div>{/if}
+
+<style>
+  .cover-frame {
+    display: contents;
+  }
+  .cover-frame.framed {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .cover-frame.framed img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .cover-frame.framed .box-art {
+    object-fit: contain;
+  }
+  .cover-frame.framed .frame-blur {
+    object-fit: cover;
+    filter: blur(14px) brightness(0.55);
+    transform: scale(1.2);
+  }
+  .cover-fallback.with-shot {
+    position: relative;
+    overflow: hidden;
+  }
+  .cover-fallback.with-shot .shot-blur {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(5px) brightness(0.5);
+    transform: scale(1.15);
+  }
+  .cover-fallback.with-shot span {
+    position: relative;
+    color: #fff;
+    font-weight: 600;
+    text-shadow: 0 1px 6px #000c;
+    padding-inline: 8px;
+  }
+</style>

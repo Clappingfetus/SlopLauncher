@@ -64,6 +64,7 @@ struct Token {
 #[derive(Default)]
 pub struct Runtime {
     pub(crate) screen_scraper: crate::screenscraper::Runtime,
+    pub(crate) libretro: crate::libretro::Runtime,
     credentials: Mutex<Credentials>,
     token: tokio::sync::Mutex<Option<Token>>,
     rate: tokio::sync::Mutex<BTreeMap<String, Instant>>,
@@ -966,6 +967,7 @@ pub async fn enrich_provider(
         "steam",
         "stores",
         "screenscraper",
+        "libretro",
         "reviews-steam", "reviews-gog", "reviews-metacritic", "reviews-opencritic", "reviews-itch",
     ]
     .contains(&provider.as_str())
@@ -1009,6 +1011,13 @@ pub async fn enrich_provider(
                 }
             }
         }
+        "libretro" => crate::libretro::lookup(&game, &state).await.map(|data| {
+            result(
+                if data.is_some() { "ready" } else { "not-found" },
+                data,
+                None,
+            )
+        }),
         "stores" => {
             state.providers.pace("stores").await;
             crate::stores::lookup(&game, &state)

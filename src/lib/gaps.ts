@@ -41,6 +41,8 @@ export function gapProviderEnabled(
   )
     return false;
   if (game.metadataLocked) return false;
+  // Box art from the archive outranks an IGDB cover, so an IGDB result does not stop it.
+  if (provider === "libretro") return isEmulated(game) && !game.cover?.trim();
   const shown = presentGame(game, status.revision);
   if (!missingFields(shown).length) return false;
   const native = nativeProvider(game);
@@ -84,6 +86,8 @@ export function createGapPolicy(
     if (!hit || hit.key !== key) {
       const enabled = new Set<ProviderId>(),
         shown = present(game, status.revision);
+      if (!game.metadataLocked && isEmulated(game) && !game.cover?.trim())
+        enabled.add("libretro");
       if (!game.metadataLocked && missingFields(shown).length) {
         const native = nativeProvider(game);
         const tried =
@@ -93,6 +97,7 @@ export function createGapPolicy(
         for (const p of providerIds) {
           if (
             p.startsWith("reviews-") ||
+            p === "libretro" ||
             p === "achievements" ||
             p === "news" ||
             p === "retroachievements"
@@ -128,6 +133,7 @@ export const gapProviderOrder: Record<ProviderId, number> = {
   news: -2,
   steam: 0,
   stores: 0,
+  libretro: 1,
   screenscraper: 1,
   igdb: 2,
   steamgriddb: 3,

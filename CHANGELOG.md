@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Emulated games get box art from the free libretro-thumbnails archive, with no account needed. An IGDB cover fills in when the archive has none.
+- Box art that is not portrait is shown whole instead of being cropped.
+- A game without box art shows a blurred screenshot with its title.
+
 ## v0.15.0 · December 17, 2026
 
 ### Emulation

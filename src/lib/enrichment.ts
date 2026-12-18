@@ -109,6 +109,16 @@ export function presentGame(game: Game, revision = 0): Game {
     !game.metadataLocked && isEmulated(game)
       ? currentResult(game, "screenscraper", revision)?.data
       : undefined;
+  // A title-only match without a known console is not safe enough for artwork.
+  const consoleArt = game.copies.every(
+    (c) => c.emulation && c.emulation.platform !== "other",
+  )
+    ? igdb
+    : undefined;
+  const thumbnails =
+    !game.metadataLocked && isEmulated(game)
+      ? currentResult(game, "libretro", revision)?.data
+      : undefined;
   const native = !game.metadataLocked
     ? game.copies.some((c) => c.source === "gog")
       ? currentResult(game, "stores", revision)?.data
@@ -151,7 +161,7 @@ export function presentGame(game: Game, revision = 0): Game {
     cover:
       selectedArtwork(game, "cover")?.url ??
       (isEmulated(game)
-        ? (ss?.cover ?? game.cover)
+        ? (ss?.cover ?? (game.cover || thumbnails?.cover || consoleArt?.cover))
         : game.metadataLocked
           ? game.cover
           : artworkCandidates(game, "cover", revision)[0]?.url ||
@@ -159,7 +169,7 @@ export function presentGame(game: Game, revision = 0): Game {
     hero:
       selectedArtwork(game, "hero")?.url ??
       (isEmulated(game)
-        ? (ss?.hero ?? game.hero)
+        ? (ss?.hero ?? (game.hero || consoleArt?.hero))
         : game.metadataLocked
           ? game.hero
           : artworkCandidates(game, "hero", revision)[0]?.url || native?.hero),
@@ -390,7 +400,10 @@ export class EnrichmentQueue {
     for (const provider of providerIds) {
       if (!enabled.includes(provider)) continue;
       if (this.options.shouldFetch?.(game, provider) === false) continue;
-      if (provider === "screenscraper" && !game.copies.some((c) => c.emulation))
+      if (
+        (provider === "screenscraper" || provider === "libretro") &&
+        !game.copies.some((c) => c.emulation)
+      )
         continue;
       if (
         provider === "stores" &&

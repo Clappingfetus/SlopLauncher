@@ -9,6 +9,7 @@
   let screenscraper = $derived(
     currentResult(game, "screenscraper", revision)?.data,
   );
+  let thumbnails = $derived(currentResult(game, "libretro", revision)?.data);
   let igdb = $derived(currentResult(game, "igdb", revision)?.data);
   let steamgriddb = $derived(
     currentResult(game, "steamgriddb", revision)?.data,
@@ -33,6 +34,12 @@
         key: "screenscraper",
         url: screenscraper.url,
         label: "Console information & artwork from ScreenScraper",
+      });
+    if (thumbnails?.url)
+      credits.push({
+        key: "libretro",
+        url: thumbnails.url,
+        label: "Box art from libretro-thumbnails",
       });
     if (igdb?.url)
       credits.push({
@@ -88,7 +95,7 @@
   }
 </script>
 
-{#if links.length || screenscraper || igdb || steamgriddb}
+{#if links.length || screenscraper || thumbnails || igdb || steamgriddb}
   <details class="metadata-credits">
     <summary>Metadata & artwork credits</summary>
     {#each links as link (link.key)}

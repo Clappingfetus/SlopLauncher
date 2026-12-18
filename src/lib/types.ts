@@ -112,7 +112,7 @@ export interface ArtworkAsset {
   page?: string;
 }
 export interface ArtworkChoice extends ArtworkAsset {
-  source: "steamgriddb" | "igdb" | "screenscraper" | "store";
+  source: "steamgriddb" | "igdb" | "screenscraper" | "libretro" | "store";
   identity: string;
   selectedAt: number;
 }
@@ -128,6 +128,7 @@ export const providerIds = [
   "nexus",
   "stores",
   "screenscraper",
+  "libretro",
   "reviews-steam",
   "reviews-gog",
   "reviews-metacritic",

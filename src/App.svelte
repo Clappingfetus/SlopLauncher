@@ -451,7 +451,7 @@
     },
     refreshCached: (g, p) =>
       manualMetadata.allows(g, p) &&
-      ["steam", "stores", "igdb", "screenscraper"].includes(p) &&
+      ["steam", "stores", "igdb", "screenscraper", "libretro"].includes(p) &&
       exactReleaseDate(presentCached(g, providers.revision).releasedAt) ===
         undefined,
     shouldFetch: (g, p) =>

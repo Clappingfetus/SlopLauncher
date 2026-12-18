@@ -54,14 +54,16 @@
           ? "Original artwork"
           : "Original / store artwork",
       });
-    for (const source of ["screenscraper", "igdb", "steamgriddb"] as const) {
+    for (const source of ["screenscraper", "libretro", "igdb", "steamgriddb"] as const) {
       const data = currentResult(game, source, revision)?.data;
       const label =
         source === "steamgriddb"
           ? "SteamGridDB"
           : source === "igdb"
             ? "IGDB"
-            : "ScreenScraper";
+            : source === "libretro"
+              ? "Libretro box art"
+              : "ScreenScraper";
       const assets =
         source === "steamgriddb"
           ? slot === "cover"
@@ -117,7 +119,7 @@
     <span
       ><strong>Use default artwork</strong><small
         >{isEmulated(game)
-          ? "Original artwork and ScreenScraper"
+          ? "Your artwork, then libretro box art and IGDB"
           : "Store first · fill gaps automatically"}</small
       ></span
     >

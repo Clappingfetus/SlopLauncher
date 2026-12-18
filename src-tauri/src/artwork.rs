@@ -40,6 +40,8 @@ pub fn allowed_url(input: &str) -> bool {
                 && u.port().is_none()
                 && ((u.host_str() == Some("images.igdb.com")
                     && u.path().starts_with("/igdb/image/upload/"))
+                    || (u.host_str() == Some("raw.githubusercontent.com")
+                        && u.path().starts_with("/libretro-thumbnails/"))
                     || (u.host_str() == Some("s3.amazonaws.com")
                         && u.path().starts_with("/steamgriddb/"))))
     })

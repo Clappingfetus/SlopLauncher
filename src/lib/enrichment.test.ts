@@ -341,13 +341,13 @@ describe("continuous enrichment queue", () => {
     h.queue.reconcile(h.games);
     await tick();
     for (const provider of providerIds.filter(
-      (p) => p !== "stores" && p !== "screenscraper",
+      (p) => p !== "stores" && p !== "screenscraper" && p !== "libretro",
     ))
       expect(
         h.fetch.mock.calls.some(([g, p]) => g.id === "b" && p === provider),
       ).toBe(true);
     expect(h.fetch.mock.calls.filter(([g]) => g.id === "a")).toHaveLength(
-      providerIds.length - 2,
+      providerIds.length - 3,
     );
     h.queue.clear();
   });
@@ -602,7 +602,7 @@ describe("incremental background scheduling", () => {
     release(success(1));
     await tick();
     expect(new Set(checks).size).toBeLessThan(4);
-    expect(checks.length).toBeLessThan(20);
+    expect(checks.length).toBeLessThan(providerIds.length + 4);
     queue.clear();
   });
   it("bounds each provider so a blocked service cannot occupy every worker", () => {
