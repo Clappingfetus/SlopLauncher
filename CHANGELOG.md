@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- MAME and FinalBurn Neo arcade zips such as sf2.zip now import under their real titles, using name lists built into the app. BIOS and device files are left out of arcade and Neo Geo scans.
-- The app stays responsive while it looks up artwork and game details, especially with large libraries. Results now appear together every couple of seconds (the open game page still updates at once), and much less of the library is recalculated each time.
-- Dropping ROMs on the window and importing them no longer freezes it.
-
 ## v0.15.0 · December 17, 2026
 
 ### Emulation
@@ -21,6 +15,14 @@
 - Scan has one Import button. It stays greyed out until you tick games, and "Select all" is the only way to import everything. Nothing is added until you choose.
 - New Imported games tab lists your emulated games by system. Tick games and remove them, or remove a whole system at once, with an undo afterwards. Only library entries go: your ROM files are never deleted.
 - Drop ROM files or game folders onto the Emulated view of your library. SlopLauncher cleans each title, guesses the system from the file type, and lets you confirm both before adding. If a system has no emulator yet, it sends you to set one up and offers the games again when you return.
+- MAME and FinalBurn Neo arcade zips such as sf2.zip import under their real titles, using name lists built into the app. BIOS and device files are left out of arcade and Neo Geo scans.
+- RetroArch Setup has its own tab: it scans your installed cores, recommends missing ones and sets up systems in one click.
+- RetroAchievements matches games by file hash, and can switch on achievements in RetroArch, DuckStation and PCSX2.
+
+### Performance
+
+- The app stays responsive while it looks up artwork and game details, especially with large libraries.
+- Dropping ROMs on the window and importing them no longer freezes it.
 
 [Compare v0.14.1 and v0.15.0](https://github.com/Clappingfetus/SlopLauncher/compare/v0.14.1...v0.15.0).
 
