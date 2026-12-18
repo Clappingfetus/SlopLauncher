@@ -28,7 +28,8 @@ import type {
   EmulatedGameInput,
   ConsoleId,
 } from "./emulation";
-import type { Copy } from "./types";
+import type { Copy, ArtworkSearch,
+} from "./types";
 import {
   defaultSettings,
   type Library,
@@ -250,6 +251,18 @@ export async function enrichProvider(
     game = { ...game, enrichment: { ...game.enrichment, pcgw: undefined } };
   }
   return invoke("enrich_provider", { game, provider, accountRevision });
+}
+export const searchArtwork = (
+  query: string,
+  platform: string,
+  slot: "cover" | "hero",
+) =>
+  desktop
+    ? invoke<ArtworkSearch>("search_artwork", { query, platform, slot })
+    : Promise.reject(new Error("Search for art in the desktop app."));
+export async function chooseArtworkFile(): Promise<string | null> {
+  if (!desktop) throw new Error("Choose an image in the desktop app.");
+  return invoke("choose_artwork_file");
 }
 export async function testProvider(provider: string): Promise<string> {
   return invoke("test_provider", { provider });

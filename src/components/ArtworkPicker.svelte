@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { Check, Image, LoaderCircle } from "@lucide/svelte";
+  import { Check, FolderOpen, Image, LoaderCircle, Search } from "@lucide/svelte";
+  import { chooseArtworkFile, searchArtwork } from "../lib/backend";
+  import { preferredCopy } from "../lib/library";
   import Cover from "./Cover.svelte";
   import { onDestroy, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { currentResult } from "../lib/enrichment";
   import { isEmulated, selectedArtwork } from "../lib/artwork";
-  import type { Game, ArtworkAsset, ArtworkChoice } from "../lib/types";
+  import type { Game, ArtworkAsset, ArtworkChoice, ArtworkSearch } from "../lib/types";
   let {
     game,
     revision,
@@ -23,6 +25,50 @@
     ) => void;
   } = $props();
   let slot = $state<"cover" | "hero">(untrack(() => initialSlot));
+  let query = $state(untrack(() => game.title));
+  let found = $state<ArtworkSearch>();
+  let searching = $state(false);
+  let failure = $state("");
+  // A newer search, another artwork type or a closed picker drops older answers.
+  let request = 0;
+  function showSlot(next: "cover" | "hero") {
+    if (slot === next) return;
+    slot = next;
+    request++;
+    found = undefined;
+    searching = false;
+    failure = "";
+  }
+  async function search(event: SubmitEvent) {
+    event.preventDefault();
+    const current = ++request;
+    searching = true;
+    failure = "";
+    found = undefined;
+    try {
+      const platform =
+        (preferredCopy(game) ?? game.copies[0])?.emulation?.platform ??
+        game.copies.find((c) => c.emulation)?.emulation?.platform ??
+        "other";
+      const answer = await searchArtwork(query, platform, slot);
+      if (current === request) found = answer;
+    } catch (error) {
+      if (current === request) failure = String(error);
+    } finally {
+      if (current === request) searching = false;
+    }
+  }
+  async function chooseFile() {
+    const target = slot;
+    failure = "";
+    try {
+      const url = await chooseArtworkFile();
+      if (url && !closed) onselect(target, { url, source: "file" });
+    } catch (error) {
+      failure = String(error);
+    }
+  }
+  let closed = false;
   let grid = $derived(currentResult(game, "steamgriddb", revision));
   let chosen = $derived(selectedArtwork(game, slot));
   const visiblePreviews = new SvelteSet<string>();
@@ -40,7 +86,11 @@
     observer.observe(node);
     return { destroy: () => observer?.unobserve(node) };
   }
-  onDestroy(() => observer?.disconnect());
+  onDestroy(() => {
+    closed = true;
+    request++;
+    observer?.disconnect();
+  });
   let options = $derived.by(() => {
     const choices: (ArtworkAsset & {
       source: ArtworkChoice["source"];
@@ -92,54 +142,11 @@
   });
 </script>
 
-<div class="artwork-picker">
-  <p class="muted">{game.title}</p>
-  <p class="artwork-policy">
-    {isEmulated(game)
-      ? "SteamGridDB never changes emulator artwork automatically. Check the game and platform before choosing an image."
-      : "Store artwork is the default. SteamGridDB only fills missing covers. Your selections stay in place until you reset them."}
-  </p>
-  <div class="artwork-tabs" role="group" aria-label="Artwork type">
-    <button
-      class:active={slot === "cover"}
-      aria-pressed={slot === "cover"}
-      onclick={() => (slot = "cover")}>Box art</button
-    >
-    <button
-      class:active={slot === "hero"}
-      aria-pressed={slot === "hero"}
-      onclick={() => (slot = "hero")}>Background</button
-    >
-  </div>
-  <button
-    class="artwork-default"
-    aria-pressed={!chosen}
-    onclick={() => onselect(slot, null)}
-  >
-    <span
-      ><strong>Use default artwork</strong><small
-        >{isEmulated(game)
-          ? "Your artwork, then libretro box art and IGDB"
-          : "Store first · fill gaps automatically"}</small
-      ></span
-    >
-    {#if !chosen}<Check size={18} />{/if}
-  </button>
-  {#if !gridConfigured}<p class="muted">
-      Connect SteamGridDB in Settings to browse more artwork.
-    </p>
-  {:else if !grid}<p class="artwork-status" role="status">
-      <LoaderCircle class="spin" size={16} />Loading SteamGridDB artwork…
-    </p>
-  {:else if grid.status !== "ready"}<p class="muted" role="status">
-      {grid.message ?? "No SteamGridDB artwork is available for this match."}
-      {grid.status === "unavailable"
-        ? "Your current artwork is kept; a retry is scheduled."
-        : ""}
-    </p>{/if}
-  {#if options.length}
+{#snippet choices(
+  list: (ArtworkAsset & { source: ArtworkChoice["source"]; label: string })[],
+)}
     <div class="artwork-options" class:backgrounds={slot === "hero"}>
-      {#each options as option (option.url)}
+      {#each list as option (option.url)}
         <button
           class="artwork-option"
           class:chosen={chosen?.url === option.url}
@@ -168,6 +175,89 @@
         </button>
       {/each}
     </div>
+{/snippet}
+
+<div class="artwork-picker">
+  <p class="muted">{game.title}</p>
+  <p class="artwork-policy">
+    {isEmulated(game)
+      ? "SteamGridDB never changes emulator artwork automatically. Check the game and platform before choosing an image."
+      : "Store artwork is the default. SteamGridDB only fills missing covers. Your selections stay in place until you reset them."}
+  </p>
+  <div class="artwork-tabs" role="group" aria-label="Artwork type">
+    <button
+      class:active={slot === "cover"}
+      aria-pressed={slot === "cover"}
+      onclick={() => showSlot("cover")}>Box art</button
+    >
+    <button
+      class:active={slot === "hero"}
+      aria-pressed={slot === "hero"}
+      onclick={() => showSlot("hero")}>Background</button
+    >
+  </div>
+  <button
+    class="artwork-default"
+    aria-pressed={!chosen}
+    onclick={() => onselect(slot, null)}
+  >
+    <span
+      ><strong>Use default artwork</strong><small
+        >{isEmulated(game)
+          ? "Your artwork, then libretro box art and IGDB"
+          : "Store first · fill gaps automatically"}</small
+      ></span
+    >
+    {#if !chosen}<Check size={18} />{/if}
+  </button>
+  <form class="artwork-search" onsubmit={search}>
+    <input
+      type="search"
+      aria-label="Game title to search for art"
+      placeholder="Search art by game title"
+      bind:value={query}
+      maxlength="200"
+    />
+    <button type="submit" disabled={searching || query.trim().length < 2}>
+      {#if searching}<LoaderCircle class="spin" size={15} />{:else}<Search size={15} />{/if}Search
+    </button>
+    <button type="button" onclick={chooseFile}
+      ><FolderOpen size={15} />Choose image file…</button
+    >
+  </form>
+  {#if failure}<p class="muted" role="alert">{failure}</p>{/if}
+  {#if found}
+    <div role="status">
+      {#each found.errors as message}<p class="muted">{message}</p>{/each}
+      {#if !found.results.length}<p class="muted">
+          No {slot === "cover" ? "box art" : "backgrounds"} found for that title.
+        </p>{/if}
+    </div>
+    {#if found.results.length}
+      <h4>Search results</h4>
+      {@render choices(
+        found.results.map((r) => ({
+          ...r,
+          label: r.title,
+        })),
+      )}
+      <h4>Suggested for this game</h4>
+    {/if}
+  {/if}
+  {#if !gridConfigured}<p class="muted">
+      Connect SteamGridDB in Settings to browse more artwork.
+    </p>
+  {:else if !grid}<p class="artwork-status" role="status">
+      <LoaderCircle class="spin" size={16} />Loading SteamGridDB artwork…
+    </p>
+  {:else if grid.status !== "ready"}<p class="muted" role="status">
+      {grid.message ?? "No SteamGridDB artwork is available for this match."}
+      {grid.status === "unavailable"
+        ? "Your current artwork is kept; a retry is scheduled."
+        : ""}
+    </p>{/if}
+  {#if options.length}
+    {@render choices(options)}
   {:else}<div class="artwork-empty">
       <Image size={28} />
       <p>No {slot === "cover" ? "box art" : "backgrounds"} available yet.</p>
@@ -244,6 +334,36 @@
     font-size: 11px;
     line-height: 1.5;
     margin-top: 4px;
+  }
+  .artwork-search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .artwork-search input {
+    padding: 9px 11px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    flex: 1;
+    min-width: 160px;
+  }
+  .artwork-search button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 13px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+  }
+  .artwork-search button:not(:disabled):hover {
+    background: var(--surface);
+    border-color: var(--muted);
+  }
+  h4 {
+    font-size: 13px;
+    margin: 16px 0 10px;
   }
   .artwork-status {
     display: flex;

@@ -201,7 +201,7 @@ pub fn urls(game: &Game) -> HashSet<String> {
     fn walk(v: &serde_json::Value, out: &mut HashSet<String>) {
         match v {
             serde_json::Value::String(s)
-                if artwork::allowed_url(s) || s.starts_with("ss-art://") =>
+                if artwork::allowed_url(s) || artwork::opaque(s) =>
             {
                 out.insert(s.clone());
             }

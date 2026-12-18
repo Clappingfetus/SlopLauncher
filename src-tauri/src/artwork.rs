@@ -1,7 +1,7 @@
 use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub fn allowed_url(input: &str) -> bool {
@@ -45,6 +45,64 @@ pub fn allowed_url(input: &str) -> bool {
                     || (u.host_str() == Some("s3.amazonaws.com")
                         && u.path().starts_with("/steamgriddb/"))))
     })
+}
+/// Addresses only the native side can turn into a file.
+pub fn opaque(url: &str) -> bool {
+    url.starts_with("ss-art://") || url.starts_with(LOCAL)
+}
+/// Art the user picked from their own computer, kept apart from the disposable cache.
+const LOCAL: &str = "local-art://";
+const LOCAL_DIR: &str = "custom";
+pub fn local_path(url: &str, dir: &Path) -> Result<PathBuf, String> {
+    let name = url.strip_prefix(LOCAL).ok_or("Unknown artwork address")?;
+    let (stem, extension) = name.split_once('.').ok_or("Unknown artwork address")?;
+    if stem.len() != 32
+        || !stem.bytes().all(|b| b.is_ascii_hexdigit())
+        || !matches!(extension, "png" | "jpg" | "webp")
+    {
+        return Err("Unknown artwork address".into());
+    }
+    let path = dir.join(LOCAL_DIR).join(name);
+    path.is_file()
+        .then_some(path)
+        .ok_or_else(|| "That image is no longer on this computer".into())
+}
+fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else {
+        None
+    }
+}
+/// Copies a chosen picture into the app's own folder, so moving the original is harmless.
+pub fn import_local(source: &Path, dir: &Path) -> Result<String, String> {
+    use std::io::Read;
+    const LIMIT: u64 = 20 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    std::fs::File::open(source)
+        .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut bytes))
+        .map_err(|_| "That file could not be read.")?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("Choose an image under 20 MB.".into());
+    }
+    let extension = image_extension(&bytes).ok_or("Choose a PNG, JPEG or WebP image.")?;
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok())
+        .ok_or("That image could not be opened.")?;
+    if width > 8192 || height > 8192 {
+        return Err("Choose an image no larger than 8192 pixels on a side.".into());
+    }
+    let name = format!("{}.{extension}", uuid::Uuid::new_v4().simple());
+    let target = dir.join(LOCAL_DIR);
+    std::fs::create_dir_all(&target).map_err(|_| "Could not save the image")?;
+    write_cached(&target.join(&name), &bytes)?;
+    Ok(format!("{LOCAL}{name}"))
 }
 pub(crate) fn cache_name(key: &str) -> String {
     let mut hash = DefaultHasher::new();
@@ -307,6 +365,25 @@ mod tests {
         assert!(thumbnail(&source, "oversized", &dir, 256).is_err());
         assert!(find_cached("oversized", &dir).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    fn chosen_images_are_copied_kept_and_confined() {
+        let dir = std::env::temp_dir().join(format!("slop-local-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("picked.anything");
+        image::RgbImage::from_pixel(20, 30, image::Rgb([1, 2, 3]))
+            .save_with_format(&source, image::ImageFormat::Png)
+            .unwrap();
+        let url = import_local(&source, &dir).unwrap();
+        std::fs::remove_file(&source).unwrap();
+        trim_cache(&dir);
+        assert!(opaque(&url) && !allowed_url(&url));
+        assert!(local_path(&url, &dir).unwrap().starts_with(dir.join("custom")));
+        assert!(local_path("local-art://../../library.sqlite3", &dir).is_err());
+        assert!(local_path("local-art://00000000000000000000000000000000.png", &dir).is_err());
+        std::fs::write(&source, b"not an image").unwrap();
+        assert!(import_local(&source, &dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn cache_rejects_untrusted_urls() {

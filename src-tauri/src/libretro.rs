@@ -263,6 +263,46 @@ async fn index(state: &AppState, repository: &'static str) -> Result<Index, Stri
     Ok(index)
 }
 
+/// Every word typed must appear in the file name.
+fn matching<'a>(entries: &'a [Entry], query: &str) -> Vec<&'a Entry> {
+    let words: Vec<String> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<_> = entries
+        .iter()
+        // Links name another file in the same list, so they only repeat it.
+        .filter(|e| !e.link)
+        .filter(|e| {
+            let name = e.name.to_lowercase().replace('\'', "");
+            words.iter().all(|w| name.contains(w.as_str()))
+        })
+        .collect();
+    found.sort_by_key(|e| rank(&e.name, ""));
+    found.truncate(24);
+    found
+}
+
+/// Box art on one console whose name contains the typed words, for picking by hand.
+pub async fn search(query: &str, platform: &str, state: &AppState) -> Result<Vec<(String, String, String)>, String> {
+    let mut results = Vec::new();
+    for repository in repositories(platform) {
+        let index = index(state, repository).await?;
+        results.extend(matching(&index, query).into_iter().map(|e| {
+            (
+                e.name.trim_end_matches(".png").to_string(),
+                image_url(repository, &e.name),
+                format!("https://github.com/libretro-thumbnails/{repository}"),
+            )
+        }));
+    }
+    Ok(results)
+}
+
 /// Returns `None` when the archive has no art for this title on this console.
 pub async fn lookup(game: &Game, state: &AppState) -> Result<Option<Value>, String> {
     let Some(platform) = crate::emulation::platform(game) else {
@@ -339,6 +379,18 @@ mod tests {
         let second = Some("Aero Fighters 2 _ Sonic Wings 2.png");
         assert_eq!(pick(&arcade, "Aero Fighters 2", "sonicwi2"), second);
         assert_eq!(pick(&arcade, "Sonic Wings 2", "x"), second);
+    }
+    #[test]
+    fn manual_search_lists_every_title_containing_the_words() {
+        let all = entries(&[
+            "Tiny Toon Adventures (Europe).png",
+            "Tiny Toon Adventures (USA).png",
+            "Yoshi's Island (USA).png",
+        ]);
+        let names = |q| matching(&all, q).iter().map(|e| e.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names("toon adven"), ["Tiny Toon Adventures (USA).png", "Tiny Toon Adventures (Europe).png"]);
+        assert_eq!(names("yoshis"), ["Yoshi's Island (USA).png"]);
+        assert!(names("  ").is_empty());
     }
     #[test]
     fn file_lists_and_image_addresses_are_parsed_safely() {

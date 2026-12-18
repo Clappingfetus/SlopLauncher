@@ -942,6 +942,121 @@ pub async fn search_igdb_games(query: String, platform: String, state: State<'_,
         })
     }).collect())
 }
+#[derive(Serialize)]
+pub struct FoundArtwork {
+    pub source: &'static str,
+    pub url: String,
+    pub title: String,
+    pub page: Option<String>,
+    pub author: Option<String>,
+}
+#[derive(Serialize)]
+pub struct ArtworkSearch {
+    pub results: Vec<FoundArtwork>,
+    pub errors: Vec<String>,
+}
+/// Art for any title the user types, from every connected source, to pick by hand.
+/// Nothing is applied or cached against the game.
+#[tauri::command]
+pub async fn search_artwork(query: String, platform: String, slot: String, state: State<'_, AppState>) -> Result<ArtworkSearch, String> {
+    let q = query.trim();
+    if q.chars().count() < 2 || q.len() > 200 {
+        return Err("Enter a game title between 2 and 200 characters.".into());
+    }
+    let cover = match slot.as_str() {
+        "cover" => true,
+        "hero" => false,
+        _ => return Err("Unknown artwork type".into()),
+    };
+    let c = state.providers.credentials();
+    let libretro = async {
+        if !cover {
+            return Ok(Vec::new());
+        }
+        crate::libretro::search(q, &platform, &state).await.map(|rows| {
+            rows.into_iter()
+                .map(|(title, url, page)| FoundArtwork { source: "libretro", url, title, page: Some(page), author: None })
+                .collect()
+        })
+    };
+    let (libretro, igdb, grid) = futures_util::future::join3(
+        libretro,
+        igdb_artwork(q, cover, &state, &c),
+        grid_artwork(q, cover, &state, &c),
+    )
+    .await;
+    let mut search = ArtworkSearch { results: Vec::new(), errors: Vec::new() };
+    for found in [libretro, igdb, grid] {
+        match found {
+            Ok(rows) => search.results.extend(rows),
+            Err(message) if message.starts_with("rate-limit:") => {
+                search.errors.push("A source reached its request limit. Try again later.".into())
+            }
+            Err(message) => search.errors.push(message),
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    search.results.retain(|r| crate::artwork::allowed_url(&r.url) && seen.insert(r.url.clone()));
+    Ok(search)
+}
+async fn igdb_artwork(q: &str, cover: bool, state: &AppState, c: &Credentials) -> Result<Vec<FoundArtwork>, String> {
+    if c.igdb_client_id.is_empty() || c.igdb_client_secret.is_empty() {
+        return Ok(Vec::new());
+    }
+    let body = format!("search {}; fields name,url,cover.image_id,artworks.image_id,screenshots.image_id; limit 12;", json!(q));
+    let rows = igdb_query(state, c, "games", body).await?;
+    let mut found = Vec::new();
+    for game in rows.as_array().into_iter().flatten() {
+        let images: Vec<(&Value, &str)> = if cover {
+            vec![(&game["cover"], "t_cover_big")]
+        } else {
+            ["artworks", "screenshots"]
+                .iter()
+                .flat_map(|list| game[*list].as_array().into_iter().flatten().take(2))
+                .map(|v| (v, "t_1080p"))
+                .collect()
+        };
+        for (image, size) in images {
+            if let Some(url) = igdb_image(image["image_id"].as_str(), size) {
+                found.push(FoundArtwork {
+                    source: "igdb",
+                    url,
+                    title: game["name"].as_str().unwrap_or("IGDB").into(),
+                    page: game["url"].as_str().map(String::from),
+                    author: None,
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+async fn grid_artwork(q: &str, cover: bool, state: &AppState, c: &Credentials) -> Result<Vec<FoundArtwork>, String> {
+    if c.steam_grid_db_key.is_empty() {
+        return Ok(Vec::new());
+    }
+    let matches = sgdb_get(state, c, &format!("search/autocomplete/{}", encode_path(q))).await?;
+    let mut found = Vec::new();
+    for game in matches["data"].as_array().into_iter().flatten().take(3) {
+        let Some(id) = game["id"].as_u64() else { continue };
+        let path = if cover {
+            format!("grids/game/{id}?dimensions=600x900&types=static&nsfw=false&humor=false")
+        } else {
+            format!("heroes/game/{id}?types=static&nsfw=false&humor=false")
+        };
+        let art = sgdb_get(state, c, &path).await?;
+        for asset in art["data"].as_array().into_iter().flatten().take(8) {
+            let Some(url) = asset["url"].as_str() else { continue };
+            found.push(FoundArtwork {
+                source: "steamgriddb",
+                url: url.into(),
+                title: game["name"].as_str().unwrap_or("SteamGridDB").into(),
+                page: asset["id"].as_u64().map(|id| format!("https://www.steamgriddb.com/{}/{id}", if cover { "grid" } else { "hero" })),
+                author: asset["author"]["name"].as_str().map(String::from),
+            });
+        }
+    }
+    Ok(found)
+}
 #[tauri::command]
 pub async fn enrich_provider(
     game: Game,

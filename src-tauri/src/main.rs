@@ -788,7 +788,7 @@ async fn artwork_catalog(urls: Vec<String>, state: State<'_, AppState>) -> Resul
     if urls.len() > 128 { return Err("Artwork index batch too large".into()); }
     let dir = state.artwork_dir.clone();
     tauri::async_runtime::spawn_blocking(move || urls.into_iter()
-        .filter(|url| artwork::allowed_url(url) || url.starts_with("ss-art://"))
+        .filter(|url| artwork::allowed_url(url) || artwork::opaque(url))
         .filter_map(|url| artwork::prepared(&url, &dir).map(|path| (url, path)))
         .collect()).await.map_err(err)
 }
@@ -804,7 +804,7 @@ async fn cached_artwork(
     let key = thumbnail
         .map(|width| artwork::thumbnail_key(&url, width))
         .transpose()?;
-    if !url.starts_with("ss-art://") && !artwork::allowed_url(&url) {
+    if !artwork::opaque(&url) && !artwork::allowed_url(&url) {
         return Err("Artwork provider is not allowed".into());
     }
     if thumbnail == Some(256) {
@@ -818,7 +818,9 @@ async fn cached_artwork(
     // Disk hits are not downloads. Emit counts only, never artwork URLs or keys.
     let downloading = artwork::find_cached(&url, &state.artwork_dir).is_none();
     if downloading { let _ = app.emit("artwork-download", 1_i32); }
-    let source = if url.starts_with("ss-art://") {
+    let source = if url.starts_with("local-art://") {
+        artwork::local_path(&url, &state.artwork_dir).map(|p| p.to_string_lossy().into_owned())
+    } else if url.starts_with("ss-art://") {
         providers::screen_scraper_artwork(&url, &state).await
     } else {
         artwork::cached(&url, &state.artwork_dir, &state.client).await
@@ -856,6 +858,20 @@ async fn choose_executable() -> Result<Option<String>, String> {
     })
     .await
     .map_err(err)
+}
+#[tauri::command]
+async fn choose_artwork_file(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let dir = state.artwork_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title("Choose an image")
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+            .pick_file()
+            .map(|path| artwork::import_local(&path, &dir))
+            .transpose()
+    })
+    .await
+    .map_err(err)?
 }
 #[tauri::command]
 async fn choose_library_folder() -> Result<Option<String>, String> {
@@ -1312,6 +1328,7 @@ fn main() {
             cover_catalog::save_cover_catalog,
             choose_executable,
             choose_library_folder,
+            choose_artwork_file,
             add_manual,
             check_manual_launch,
             backup::export_backup,
@@ -1347,6 +1364,7 @@ fn main() {
             providers::save_provider_config,
             providers::enrich_provider,
             providers::search_igdb_games,
+            providers::search_artwork,
             providers::test_provider,
             accounts::account_status,
             accounts::begin_account_login,

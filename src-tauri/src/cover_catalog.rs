@@ -18,7 +18,7 @@ pub fn setup(db: &Connection) -> Result<(), String> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS cover_catalog(url TEXT PRIMARY KEY,source TEXT NOT NULL,file TEXT,retry_at INTEGER);").map_err(|_|"Could not open cover index".into())
 }
 fn allowed(url: &str) -> bool {
-    url.len() <= 8192 && (artwork::allowed_url(url) || url.starts_with("ss-art://"))
+    url.len() <= 8192 && (artwork::allowed_url(url) || artwork::opaque(url))
 }
 fn filename(value: &str) -> bool {
     let p = Path::new(value);

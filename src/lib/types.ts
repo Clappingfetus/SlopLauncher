@@ -112,7 +112,7 @@ export interface ArtworkAsset {
   page?: string;
 }
 export interface ArtworkChoice extends ArtworkAsset {
-  source: "steamgriddb" | "igdb" | "screenscraper" | "libretro" | "store";
+  source: "steamgriddb" | "igdb" | "screenscraper" | "libretro" | "store" | "file";
   identity: string;
   selectedAt: number;
 }
@@ -388,3 +388,7 @@ export const defaultSettings: Settings = {
   steamId: "",
   libraryFolders: {},
 };
+export interface ArtworkSearch {
+  results: (ArtworkAsset & { source: ArtworkChoice["source"]; title: string })[];
+  errors: string[];
+}
