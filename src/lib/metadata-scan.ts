@@ -2,7 +2,11 @@ import { copyIdentities } from "./enrichment-identity";
 import { providerIds, type Game, type ProviderId } from "./types";
 
 export const metadataProviders = providerIds.filter(
-  (p) => p !== "achievements" && p !== "retroachievements" && p !== "news",
+  (p) =>
+    p !== "achievements" &&
+    p !== "retroachievements" &&
+    p !== "news" &&
+    p !== "wikipedia",
 );
 // Credential revisions and provider expiry are deliberately absent. Connecting a
 // service or reopening the app must not restart a completed discovery pass.

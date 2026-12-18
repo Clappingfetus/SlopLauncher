@@ -131,6 +131,7 @@ export const providerIds = [
   "stores",
   "screenscraper",
   "libretro",
+  "wikipedia",
   "reviews-steam",
   "reviews-gog",
   "reviews-metacritic",

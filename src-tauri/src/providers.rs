@@ -737,7 +737,9 @@ fn parse_igdb(game: &Value, platform: Option<u64>) -> Value {
         .or_else(|| screenshots.first().cloned());
     let release = crate::release_dates::igdb(game,platform);
     let year = release.map(|r|r.year);
-    json!({"id":game["id"],"title":game["name"],"url":game["url"],"summary":game["summary"].as_str().filter(|s|!s.is_empty()),"cover":igdb_image(game["cover"]["image_id"].as_str(),"t_cover_big"),"hero":hero,"screenshots":screenshots,"genres":game["genres"].as_array().map(|a|a.iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>()),"tags":crate::tags::igdb(game),"developer":names("developer"),"publisher":names("publisher"),"year":year,"releasedAt":release.and_then(|r|r.at)})
+    // Always present, so a saved answer without it is known to predate scores.
+    let scores = json!({"players":game["rating"],"playerCount":game["rating_count"],"critics":game["aggregated_rating"],"criticCount":game["aggregated_rating_count"]});
+    json!({"scores":scores,"id":game["id"],"title":game["name"],"url":game["url"],"summary":game["summary"].as_str().filter(|s|!s.is_empty()),"cover":igdb_image(game["cover"]["image_id"].as_str(),"t_cover_big"),"hero":hero,"screenshots":screenshots,"genres":game["genres"].as_array().map(|a|a.iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>()),"tags":crate::tags::igdb(game),"developer":names("developer"),"publisher":names("publisher"),"year":year,"releasedAt":release.and_then(|r|r.at)})
 }
 async fn igdb(g: &Game, state: &AppState, c: &Credentials) -> Result<ResultData, String> {
     if c.igdb_client_id.is_empty() || c.igdb_client_secret.is_empty() {
@@ -771,7 +773,7 @@ async fn igdb(g: &Game, state: &AppState, c: &Credentials) -> Result<ResultData,
             });
         }
     }
-    let fields="id,name,summary,first_release_date,release_dates.date,release_dates.y,release_dates.m,release_dates.d,release_dates.category,release_dates.date_format.format,release_dates.platform,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,themes.name,keywords.name,game_modes.name,player_perspectives.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,url,platforms.id,platforms.name";
+    let fields="id,name,summary,first_release_date,release_dates.date,release_dates.y,release_dates.m,release_dates.d,release_dates.category,release_dates.date_format.format,release_dates.platform,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,themes.name,keywords.name,game_modes.name,player_perspectives.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,url,platforms.id,platforms.name,rating,rating_count,aggregated_rating,aggregated_rating_count";
     let query = if let Some(id) = id {
         format!("fields {fields}; where id = {id}; limit 1;")
     } else {
@@ -1084,6 +1086,7 @@ pub async fn enrich_provider(
         "screenscraper",
         "libretro",
         "reviews-steam", "reviews-gog", "reviews-metacritic", "reviews-opencritic", "reviews-itch",
+        "wikipedia",
     ]
     .contains(&provider.as_str())
     {
@@ -1105,6 +1108,12 @@ pub async fn enrich_provider(
     }
     let fetched = match provider.as_str() {
         p if p.starts_with("reviews-") => crate::ratings::lookup(&game, p, &state).await,
+        "wikipedia" => crate::wikipedia_scores::lookup(&game, &state).await.map(|data| {
+            let mut output = result(if data.is_some() { "ready" } else { "not-found" }, data, None);
+            // Old review tables rarely change, and a missing one is unlikely to appear soon.
+            output.next_check_at = output.checked_at + 30 * DAY;
+            output
+        }),
         "screenscraper" => {
             if !c.screen_scraper.configured() {
                 Ok(result(

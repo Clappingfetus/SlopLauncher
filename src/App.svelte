@@ -82,6 +82,8 @@
   import { groupsVersions, romBase } from "./lib/rom-versions";
   import RecentlyPlayed from "./components/RecentlyPlayed.svelte";
   import PlayWithForm from "./components/PlayWith.svelte";
+  import CatalogScores from "./components/CatalogScores.svelte";
+  import { lacksScores, usesCatalogScores } from "./lib/catalog-scores";
   import { romInfo, screenLooks } from "./lib/rom-info";
   import EmulationDetails from "./components/EmulationDetails.svelte";
   import SystemHeader from "./components/SystemHeader.svelte";
@@ -444,7 +446,11 @@
       modal === "artwork" &&
       selectedId === g.id &&
       artworkRequests.includes(artworkIdentity(g))) ||
-    (p.startsWith("reviews-") && ratingDetailIds.has(g.id));
+    // An open game page asks for its review scores.
+    ((p === "igdb" || p === "wikipedia") && selectedId === g.id) ||
+    (p.startsWith("reviews-") &&
+      ratingDetailIds.has(g.id) &&
+      !usesCatalogScores(g));
   // Scraper results reach the screen together, a few seconds apart at most.
   const scraped = new GameUpdateBuffer({
     interval: 2000,
@@ -471,10 +477,13 @@
       manualMetadata.clear();
     },
     refreshCached: (g, p) =>
-      manualMetadata.allows(g, p) &&
-      ["steam", "stores", "igdb", "screenscraper", "libretro"].includes(p) &&
-      exactReleaseDate(presentCached(g, providers.revision).releasedAt) ===
-        undefined,
+      (p === "igdb" &&
+        selectedId === g.id &&
+        lacksScores(g, providers.revision)) ||
+      (manualMetadata.allows(g, p) &&
+        ["steam", "stores", "igdb", "screenscraper", "libretro"].includes(p) &&
+        exactReleaseDate(presentCached(g, providers.revision).releasedAt) ===
+          undefined),
     shouldFetch: (g, p) =>
       p === "achievements" ||
       p === "retroachievements" ||
@@ -483,7 +492,13 @@
       manualMetadata.allows(g, p) ||
       needsDiscovery(g, p),
     started: (g, p) => {
-      if (p === "achievements" || p === "retroachievements" || p === "news") return;
+      if (
+        p === "achievements" ||
+        p === "retroachievements" ||
+        p === "news" ||
+        p === "wikipedia"
+      )
+        return;
       manualMetadata.started(g, p);
       const current = scraped.get(g.id);
       if (!current) return;
@@ -524,6 +539,9 @@
             explicitMetadata(game, provider)) &&
           libraryResourceEnabled(game, provider)
         );
+      if (provider === "wikipedia") return selectedId === game.id;
+      if (provider === "igdb" && selectedId === game.id)
+        return providers.igdbConfigured;
       if (provider === "news")
         return selectedId === game.id && game.copies.some((c) => c.source === "steam");
       if (provider === "retroachievements")
@@ -5140,8 +5158,20 @@
                   )}
                 />
               {/key}
-              <ReviewRatings
+              {#if !usesCatalogScores(selected)}
+                <ReviewRatings
+                  game={selected}
+                  onmatch={() => {
+                    metadataId = String(selected?.metadataId ?? "");
+                    openModal("metadata");
+                  }}
+                />
+              {/if}
+              <CatalogScores
                 game={selected}
+                versions={versionsIndex.members(selected.id)}
+                revision={providers.revision}
+                heading={usesCatalogScores(selected) ? "Review scores" : "More review scores"}
                 onmatch={() => {
                   metadataId = String(selected?.metadataId ?? "");
                   openModal("metadata");

@@ -37,7 +37,8 @@ export function gapProviderEnabled(
     provider.startsWith("reviews-") ||
     provider === "achievements" ||
     provider === "news" ||
-    provider === "retroachievements"
+    provider === "retroachievements" ||
+    provider === "wikipedia"
   )
     return false;
   if (game.metadataLocked) return false;
@@ -100,7 +101,8 @@ export function createGapPolicy(
             p === "libretro" ||
             p === "achievements" ||
             p === "news" ||
-            p === "retroachievements"
+            p === "retroachievements" ||
+            p === "wikipedia"
           )
             continue;
           const allow =
@@ -140,6 +142,7 @@ export const gapProviderOrder: Record<ProviderId, number> = {
   pcgw: 4,
   hltb: 5,
   nexus: 6,
+  wikipedia: 9,
   "reviews-steam": 7,
   "reviews-gog": 8,
   "reviews-metacritic": 9,

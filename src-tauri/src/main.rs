@@ -29,6 +29,7 @@ mod storefront;
 mod stores;
 mod tags;
 mod uninstall;
+mod wikipedia_scores;
 mod updater;
 mod vdf;
 mod webpage;
@@ -582,6 +583,7 @@ fn store_enrichment(games: &[Game], db: &mut Connection) -> Result<(), String> {
                 "achievements",
                 "retroachievements",
                 "reviews-steam", "reviews-gog", "reviews-metacritic", "reviews-opencritic", "reviews-itch",
+                "wikipedia",
             ]
             .contains(&provider.as_str())
             {
