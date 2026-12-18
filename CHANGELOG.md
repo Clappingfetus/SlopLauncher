@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The app stays responsive while it looks up artwork and game details, especially with large libraries. Results now appear together every couple of seconds (the open game page still updates at once), and much less of the library is recalculated each time.
+- Dropping ROMs on the window and importing them no longer freezes it.
+
 ## v0.15.0 · December 17, 2026
 
 ### Emulation

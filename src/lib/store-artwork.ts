@@ -46,11 +46,28 @@ export function artworkSource(url: string): string | undefined {
     /* Existing local/manual images retain their fallback position. */
   }
 }
+// Game records are replaced, never edited, so one record has one answer.
+const candidateCache = new WeakMap<
+  Game,
+  Map<string, ReturnType<typeof rankArtwork>>
+>();
 export function artworkCandidates(
   game: Game,
   slot: "cover" | "hero",
   revision = 0,
 ) {
+  let byKey = candidateCache.get(game);
+  if (!byKey) candidateCache.set(game, (byKey = new Map()));
+  const key = slot + ":" + revision;
+  let found = byKey.get(key);
+  if (!found) byKey.set(key, (found = rankArtwork(game, slot, revision)));
+  return found;
+}
+function rankArtwork(
+  game: Game,
+  slot: "cover" | "hero",
+  revision: number,
+): { url: string; rank: number; checkedAt: number }[] {
   if (isEmulated(game) || game.metadataLocked) return [];
   const candidates: { url: string; rank: number; checkedAt: number }[] = [];
   const add = (url: string | undefined, source?: string, checkedAt = 0) => {

@@ -14,10 +14,54 @@ export function steamId(game: Game): number | undefined {
     Number(game.copies.find((c) => c.source === "steam")?.sourceId);
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
+// A large library asks for the same fingerprints on every presentation pass.
+// The values checked here are everything a fingerprint reads.
+type Fingerprints = {
+  fields: unknown[];
+  values: Map<string, string>;
+};
+const fingerprints = new WeakMap<Game, Fingerprints>();
 export function identity(
   game: Game,
   provider: ProviderId,
   revision = 0,
+): string {
+  const fields = [
+    game.id,
+    game.title,
+    game.enrichment,
+    game.providerIds,
+    game.metadataId,
+    game.preferredCopy,
+    ...game.copies.flatMap((copy) => [
+      copy.id,
+      copy.source,
+      copy.sourceId,
+      copy.storePage,
+      copy.emulation?.platform,
+      copy.emulation?.gamePath,
+      copy.emulation?.retroAchievementsGameId,
+    ]),
+  ];
+  let hit = fingerprints.get(game);
+  if (
+    !hit ||
+    hit.fields.length !== fields.length ||
+    hit.fields.some((value, i) => value !== fields[i])
+  ) {
+    hit = { fields, values: new Map() };
+    fingerprints.set(game, hit);
+  }
+  const key = provider + ":" + revision;
+  let value = hit.values.get(key);
+  if (value === undefined)
+    hit.values.set(key, (value = fingerprint(game, provider, revision)));
+  return value;
+}
+function fingerprint(
+  game: Game,
+  provider: ProviderId,
+  revision: number,
 ): string {
   if (provider === "retroachievements") {
     const copy = preferredCopy(game);

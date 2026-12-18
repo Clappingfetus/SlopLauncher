@@ -435,7 +435,7 @@ const SYSTEM_IDS: &[&str] = &["ps1", "ps2", "ps3", "ps4", "switch", "gamecube", 
 /// Names the files and folders a person dropped and guesses their systems from the file type.
 /// Reads only names, never file contents.
 #[tauri::command]
-pub fn inspect_dropped(paths: Vec<String>, state: State<'_, AppState>) -> Result<Vec<Dropped>, String> {
+pub async fn inspect_dropped(paths: Vec<String>, state: State<'_, AppState>) -> Result<Vec<Dropped>, String> {
     let db = state.db.lock().map_err(crate::err)?;
     let known = known_paths(&db);
     let mut ids: Vec<&str> = SYSTEM_IDS.to_vec();
@@ -471,7 +471,7 @@ pub fn inspect_dropped(paths: Vec<String>, state: State<'_, AppState>) -> Result
     Ok(out)
 }
 #[tauri::command]
-pub fn add_emulated_batch(
+pub async fn add_emulated_batch(
     picks: Vec<Pick>,
     profile_id: String,
     platform: String,

@@ -28,6 +28,11 @@ const sameActivity = (
     a.steam?.checkedAt === b.steam?.checkedAt &&
     a.steam?.recentCheckedAt === b.steam?.recentCheckedAt);
 const reviewPresentationCache = new WeakMap<Game, Game>();
+const artworkPresentationCache = new WeakMap<Game, Game>();
+const soloArtworkCache = new WeakMap<
+  Game,
+  { revision: number; shown: Game }
+>();
 export function gameContextIdentity(game: Game, copy: Copy | undefined) {
   return JSON.stringify([
     game.id,
@@ -339,6 +344,13 @@ export function versionLibrary(
       return game;
     const hit = decorated.get(game);
     if (hit) return hit;
+    // A game without duplicates depends only on its own record, so its answer
+    // outlives this index.
+    const alone = members(game.id).length === 1 && members(game.id)[0] === game;
+    if (alone) {
+      const known = soloArtworkCache.get(game);
+      if (known?.revision === revision) return known.shown;
+    }
     const key = root(game.id);
     const all = members(game.id);
     if (all.length === 1 && all[0] === game && !game.storeMetadata?.length &&
@@ -363,8 +375,21 @@ export function versionLibrary(
       }
     }
     if (Object.keys(fallbacks).length) patch.artworkFallbacks = fallbacks;
-    const shown = Object.keys(patch).length ? { ...game, ...patch } : game;
+    let shown = Object.keys(patch).length ? { ...game, ...patch } : game;
+    // Keep the same object across library updates while its artwork is the
+    // same, so per-game caches downstream stay valid.
+    const before = artworkPresentationCache.get(game);
+    if (
+      shown !== game &&
+      before &&
+      before.cover === shown.cover &&
+      before.hero === shown.hero &&
+      sameFallbacks(before.artworkFallbacks, shown.artworkFallbacks)
+    )
+      shown = before;
+    else if (shown !== game) artworkPresentationCache.set(game, shown);
     decorated.set(game, shown);
+    if (alone) soloArtworkCache.set(game, { revision, shown });
     return shown;
   }
   // Card counts and the details picker share one list per duplicate group.

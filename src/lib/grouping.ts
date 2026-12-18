@@ -431,6 +431,34 @@ const measurementGroups = {
   size: measurementBuckets("size", [1, 10, 50, 100], "GiB"),
 };
 
+// Live collections re-read every game whenever one of them changes. Remember
+// each record's bucket until the rules or the clock change.
+const smartIndexes = new Map<
+  string,
+  { minute: number; games: WeakMap<Game, number> }
+>();
+function cachedSmartGroupIndex(
+  rules: SmartGroup[],
+  now: number,
+  normalizedTag: (raw: string) => string,
+) {
+  const key = JSON.stringify(rules);
+  let cache = smartIndexes.get(key);
+  // Callers pass a fresh clock on every library change; rules count whole days.
+  const minute = Math.floor(now / 60_000);
+  if (!cache || cache.minute !== minute) {
+    if (smartIndexes.size >= 16) smartIndexes.clear();
+    smartIndexes.set(key, (cache = { minute, games: new WeakMap() }));
+  }
+  const known = cache.games;
+  const indexOf = smartGroupIndex(rules, now, normalizedTag);
+  return (game: Game) => {
+    let index = known.get(game);
+    if (index === undefined) known.set(game, (index = indexOf(game)));
+    return index;
+  };
+}
+
 function visitGroups(
   games: Game[],
   mode: GroupMode,
@@ -441,7 +469,9 @@ function visitGroups(
   if (mode === "none") return;
   const normalizedTag = tagNormalizer();
   const indexOfSmartGroup =
-    mode === "smart" ? smartGroupIndex(rules, now, normalizedTag) : undefined;
+    mode === "smart"
+      ? cachedSmartGroupIndex(rules, now, normalizedTag)
+      : undefined;
   const smartIds = indexOfSmartGroup
     ? rules.map((rule) => `smart:${rule.id}`)
     : [];

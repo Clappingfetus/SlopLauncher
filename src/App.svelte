@@ -129,6 +129,7 @@
   import ScreenshotImage from "./components/ScreenshotImage.svelte";
   import { artworkCatalogState } from "./lib/backend";
   import EnrichmentStatus from "./components/EnrichmentStatus.svelte";
+  import { GameUpdateBuffer } from "./lib/update-buffer";
   import Achievements from "./components/Achievements.svelte";
   import {
     createGapPolicy,
@@ -423,8 +424,31 @@
       selectedId === g.id &&
       artworkRequests.includes(artworkIdentity(g))) ||
     (p.startsWith("reviews-") && ratingDetailIds.has(g.id));
+  // Scraper results reach the screen together, a few seconds apart at most.
+  const scraped = new GameUpdateBuffer({
+    interval: 2000,
+    get: (id) => gameIndex.get(id),
+    publish: (changed) => {
+      games = games.map((g) => {
+        const next = changed.get(g.id);
+        if (!next) return g;
+        // Results save the whole record; a recorded attempt saves a small patch.
+        if (next.enrichment !== g.enrichment) dirtyEnrichment.add(g.id);
+        else dirtyMetadataAttempts.add(g.id);
+        return next;
+      });
+      if (!enrichmentSaveTimer)
+        enrichmentSaveTimer = setTimeout(
+          flushEnrichment,
+          Math.max(100, 1000 - (Date.now() - lastEnrichmentSave)),
+        );
+    },
+  });
   const enrichmentQueue = new EnrichmentQueue({
-    onIdle: () => manualMetadata.clear(),
+    onIdle: () => {
+      scraped.flush();
+      manualMetadata.clear();
+    },
     refreshCached: (g, p) =>
       manualMetadata.allows(g, p) &&
       ["steam", "stores", "igdb", "screenscraper"].includes(p) &&
@@ -440,18 +464,18 @@
     started: (g, p) => {
       if (p === "achievements" || p === "retroachievements" || p === "news") return;
       manualMetadata.started(g, p);
-      const current = gameIndex.get(g.id);
+      const current = scraped.get(g.id);
       if (!current) return;
-      const next = recordMetadataAttempt(current, p);
-      if (next === current) return;
-      games = games.map((row) => (row.id === g.id ? next : row));
-      dirtyMetadataAttempts.add(g.id);
-      if (!enrichmentSaveTimer)
-        enrichmentSaveTimer = setTimeout(flushEnrichment, 1000);
+      const searched = discoveryIdentity(current);
+      scraped.stage(g.id, (game) =>
+        discoveryIdentity(game) === searched
+          ? recordMetadataAttempt(game, p)
+          : game,
+      );
     },
     concurrency: 12,
     perProviderConcurrency: 2,
-    getGame: (id) => gameIndex.get(id),
+    getGame: (id) => scraped.get(id),
     policy: (game) => enrichmentPolicy(game.id),
     revisionFor: (provider) =>
       provider === "achievements"
@@ -514,17 +538,17 @@
       );
     },
     apply: (id, provider, result) => {
-      games = games.map((g) =>
-        g.id === id
-          ? { ...g, enrichment: { ...g.enrichment, [provider]: result } }
-          : g,
+      const revision =
+        provider === "achievements"
+          ? (steamAchievementAccount?.revision ?? 0)
+          : providers.revision;
+      scraped.stage(id, (game) =>
+        identity(game, provider, revision) === result.fingerprint
+          ? { ...game, enrichment: { ...game.enrichment, [provider]: result } }
+          : game,
       );
-      dirtyEnrichment.add(id);
-      if (!enrichmentSaveTimer)
-        enrichmentSaveTimer = setTimeout(
-          flushEnrichment,
-          Math.max(100, 1000 - (Date.now() - lastEnrichmentSave)),
-        );
+      // The open game page updates at once.
+      if (id === selectedId || ratingDetailIds.has(id)) scraped.flush();
     },
   });
   let accountStates = $state(initialAccounts());
@@ -1578,6 +1602,7 @@
       });
   }
   function persist() {
+    scraped.flush();
     clearTimeout(notesSaveTimer);
     notesSaveTimer = undefined;
     if (demoMode || !ready) return;
@@ -1878,6 +1903,7 @@
       if (count === null) return;
       if (restore) {
         enrichmentQueue.clear();
+        scraped.clear();
         await loadLibrary();
       }
       notify(
@@ -2143,6 +2169,7 @@
     // Both commands replace the in-memory library with the saved database state.
     if (notesSaveTimer) persist();
     else if (failedWrites.size) retryPendingSave();
+    scraped.flush();
     flushEnrichment();
     manualMetadata.clear();
     libraryEpoch++;
@@ -3709,6 +3736,7 @@
   }
   // An update restarts the app, so every pending edit must reach SQLite first.
   async function flushWrites() {
+    scraped.flush();
     if (!demoMode) flushEnrichment();
     let pending: typeof persistence;
     do {
@@ -3729,6 +3757,7 @@
     try {
       if (!demoMode) {
         if (notesSaveTimer) persist();
+        scraped.flush();
         flushEnrichment();
       }
       // Reloading either library can replace unsaved state, including the
