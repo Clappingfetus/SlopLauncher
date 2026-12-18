@@ -9,20 +9,24 @@ export interface PlayDay {
 }
 
 /** Totals for the stats page. `members` returns every version of a game, so
- * duplicates count once and their time adds up. */
+ * duplicates count once and their time adds up. Hidden games count when they
+ * have play time; unplayed ones only when hidden games are shown. */
 export function libraryStats(
   games: Game[],
   members: (id: string) => Game[],
   log: PlayDay[],
   now = new Date(),
+  showHidden = false,
 ) {
   const owner = new Map<string, Game>();
-  const rows = games.map((game) => {
+  const rows = games.flatMap((game) => {
+    if (owner.has(game.id)) return [];
     const all = members(game.id);
     const versions = all.length ? all : [game];
     for (const v of [game, ...versions]) owner.set(v.id, game);
     const minutes = versions.reduce((sum, v) => sum + (playMinutes(v) ?? 0), 0);
-    return { game, minutes };
+    const shown = showHidden || minutes > 0 || versions.some((v) => !v.hidden);
+    return shown ? [{ game, minutes }] : [];
   });
   const played = rows.filter((r) => r.minutes > 0).sort((a, b) => b.minutes - a.minutes || a.game.title.localeCompare(b.game.title));
   const backlog = rows.filter((r) => r.game.status === "unplayed" && r.minutes === 0);

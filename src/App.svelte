@@ -4533,7 +4533,8 @@
       </main>
     {:else if page === "stats"}
       <StatsPage
-        games={collapsedBrowsable}
+        games={[...collapsedBrowsable, ...presentedGames.filter((g) => g.hidden)]}
+        showHidden={!!settings.showHiddenGames}
         members={(id) => versionsIndex.members(id)}
         demo={demoMode}
         onopen={(game) => {

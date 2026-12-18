@@ -12,6 +12,7 @@
     onopen,
     big = false,
     onsurprise,
+    showHidden = false,
   }: {
     games: Game[];
     members: (id: string) => Game[];
@@ -20,6 +21,7 @@
     /** The controller layout used inside big picture mode. */
     big?: boolean;
     onsurprise?: () => void;
+    showHidden?: boolean;
   } = $props();
   let log = $state.raw<PlayDay[]>([]);
   let error = $state("");
@@ -35,7 +37,7 @@
       );
     });
   });
-  let stats = $derived(libraryStats(games, members, log));
+  let stats = $derived(libraryStats(games, members, log, new Date(), showHidden));
   let peak = $derived(Math.max(1, ...stats.months.map((m) => m.hours)));
   const month = new Intl.DateTimeFormat(undefined, { month: "short" });
   const statusNames = { completed: "Completed", playing: "Playing", "on-hold": "On hold", unplayed: "Not started" };

@@ -25,4 +25,15 @@ describe("library stats", () => {
     expect(stats.months[11].hours).toBe(3);
     expect(stats.year).toMatchObject({ minutes: 120, games: 1, days: 1, added: 2 });
   });
+  it("counts hidden games that have play time, once, and skips unplayed ones", () => {
+    const played = game("h", { hidden: true, trackedPlay: timed(3600) });
+    const unplayed = game("u", { hidden: true });
+    const rep = game("v");
+    const twin = game("v-gog", { hidden: true, trackedPlay: timed(1800) });
+    const members = (id: string) => (id.startsWith("v") ? [rep, twin] : []);
+    const list = [rep, played, unplayed, twin];
+    const stats = libraryStats(list, members, []);
+    expect(stats).toMatchObject({ total: 2, playedCount: 2, totalMinutes: 90, backlog: 0 });
+    expect(libraryStats(list, members, [], new Date(), true).total).toBe(3);
+  });
 });

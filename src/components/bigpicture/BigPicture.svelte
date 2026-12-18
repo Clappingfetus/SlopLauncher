@@ -638,7 +638,7 @@
                 {:else}{#if query}<p class="empty">No games match.</p>{/if}{/each}
               </div>
             {:else if tab === "stats"}
-              <div class="stats-body"><StatsPage games={visible} {members} {demo} onopen={openDetail} big onsurprise={surprise} /></div>
+              <div class="stats-body"><StatsPage {games} showHidden={!!settings.showHiddenGames} {members} {demo} onopen={openDetail} big onsurprise={surprise} /></div>
             {:else}
               <BpSettings
                 {settings}
