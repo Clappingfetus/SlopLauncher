@@ -47,6 +47,12 @@ pub struct EmulatedCopy {
     pub platform: String,
     pub profile_id: String,
     pub game_path: String,
+    /// A RetroArch core used for this game instead of the profile's, by file name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core: Option<String>,
+    /// Screen look for this game; unset follows the system's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -327,6 +333,18 @@ pub struct Launch {
     pub args: Vec<String>,
     pub directory: PathBuf,
 }
+/// The core a copy runs in: its own choice, else the profile's.
+fn core_path(copy: &EmulatedCopy, p: &Profile, exe: &Path) -> Result<String, String> {
+    let Some(name) = copy.core.as_deref().filter(|_| p.kind == "retroarch") else {
+        return Ok(p.core_path.clone().unwrap_or_default());
+    };
+    let plain = name.to_ascii_lowercase().ends_with("_libretro.dll") && !name.contains(['\\', '/', ':']);
+    let path = Path::new(&retroarch::find_cores(exe).dir).join(name);
+    if !plain || !path.is_file() {
+        return Err("The core chosen for this game was not found. Pick another with Play with….".into());
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
 fn plan(copy: &Copy, profiles: &[Profile]) -> Result<Launch, String> {
     let e = copy
         .emulation
@@ -340,12 +358,7 @@ fn plan(copy: &Copy, profiles: &[Profile]) -> Result<Launch, String> {
     }
     let exe = check_profile(p)?;
     let game = content(&e.game_path, &e.platform, &p.extensions)?;
-    let core = p
-        .core_path
-        .as_deref()
-        .map(Path::new)
-        .map(regular_path)
-        .unwrap_or_default();
+    let core = regular_path(Path::new(&core_path(e, p, &exe)?));
     let game = regular_path(&game);
     let placeholders = regex::Regex::new(r"\{(game|core)\}").unwrap();
     let args: Vec<_> = p
@@ -392,8 +405,26 @@ pub fn executable(copy: &Copy, db: &Connection) -> Option<std::path::PathBuf> {
     let settings = settings(db).ok()?;
     Some(plan(copy, &settings.emulators).ok()?.command().get_program().into())
 }
-pub fn launch(copy: &Copy, save_slot: Option<i32>, db: &Connection) -> Result<String, String> {
+/// A one-off choice from Play with…, which is not saved.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct With {
+    pub profile_id: String,
+    pub core: Option<String>,
+}
+pub fn launch(
+    copy: &Copy,
+    save_slot: Option<i32>,
+    with: Option<With>,
+    db: &Connection,
+) -> Result<String, String> {
     let settings = settings(db)?;
+    let mut copy = copy.clone();
+    if let (Some(with), Some(e)) = (with, copy.emulation.as_mut()) {
+        e.profile_id = with.profile_id;
+        e.core = with.core;
+    }
+    let copy = &copy;
     let mut plan = plan(copy, &settings.emulators)?;
     if let Some(slot) = save_slot {
         let id = copy.emulation.as_ref().map(|e| e.profile_id.as_str()).unwrap_or_default();
@@ -401,6 +432,12 @@ pub fn launch(copy: &Copy, save_slot: Option<i32>, db: &Connection) -> Result<St
             return Err("Starting from a save state works with RetroArch profiles.".into());
         }
         plan.args.splice(0..0, saves::resume_args(slot)?);
+    }
+    if let Some(e) = copy.emulation.as_ref() {
+        if profile(&settings.emulators, &e.profile_id)?.kind == "retroarch" {
+            let look = e.look.clone().or_else(|| saves::system_look(settings.extras.as_ref(), &e.platform));
+            plan.args.splice(0..0, saves::look_args(&plan.executable, look.as_deref())?);
+        }
     }
     // Looked up before the emulator starts, so the message reflects this launch.
     let warnings = saves::status(copy, db).warnings;
@@ -457,6 +494,8 @@ pub(crate) fn copy_for(p: &Profile, path: &str, id: String, platform: Option<&st
             platform: platform.to_string(),
             profile_id: p.id.clone(),
             game_path: regular_path(&game),
+            core: None,
+            look: None,
         }),
     })
 }
@@ -521,7 +560,8 @@ pub fn update_emulated(
 }
 fn retain_achievement_link(previous:&Copy,updated:&mut Copy) {
     if let (Some(old),Some(new))=(previous.emulation.as_ref(),updated.emulation.as_mut()) {
-        if old.platform==new.platform && old.game_path.eq_ignore_ascii_case(&new.game_path) {new.retro_achievements_game_id=old.retro_achievements_game_id;}
+        if old.platform==new.platform && old.game_path.eq_ignore_ascii_case(&new.game_path) {new.retro_achievements_game_id=old.retro_achievements_game_id;new.look=old.look.clone();}
+        if old.profile_id==new.profile_id {new.core=old.core.clone();}
     }
 }
 #[tauri::command]

@@ -3289,3 +3289,29 @@ dialog.grouping-dialog { width: 980px; max-width: calc(100vw - 40px); }
   padding: 6px 8px;
   font-size: 12px;
 }
+.rom-facts dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+}
+.rom-facts dl div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+.rom-facts dt {
+  color: var(--muted);
+}
+.rom-facts dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.look-fact select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}

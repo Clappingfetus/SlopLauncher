@@ -1,6 +1,7 @@
 <script lang="ts">
   import { consoleOf } from "../lib/console-view";
   import { consoleName, profileServes, type ConsoleId, type EmulatorProfile } from "../lib/emulation";
+  import { screenLooks } from "../lib/rom-info";
   import type { Game } from "../lib/types";
 
   let {
@@ -8,11 +9,15 @@
     games,
     profiles,
     onprofile,
+    look,
+    onlook,
   }: {
     system: string;
     games: Game[];
     profiles: EmulatorProfile[];
     onprofile: (system: string, profileId: string) => void;
+    look?: string;
+    onlook: (system: string, look: string) => void;
   } = $props();
 
   let mine = $derived(games.filter((g) => consoleOf(g) === system));
@@ -29,6 +34,7 @@
     );
     return used.size === 1 ? [...used][0] : "";
   });
+  let retroarch = $derived(choices.some((p) => p.kind === "retroarch"));
   let backdrop = $derived(mine.find((g) => g.hero)?.hero);
 </script>
 
@@ -49,6 +55,13 @@
           {#if !current}<option value="">Different per game</option>{/if}
           {#each choices as profile (profile.id)}<option value={profile.id}>{profile.name}</option
             >{/each}
+        </select></label
+      >{/if}
+    {#if retroarch}<label
+        >Screen look
+        <select value={look ?? ""} onchange={(e) => onlook(system, e.currentTarget.value)}>
+          <option value="">RetroArch default</option>
+          {#each screenLooks as [value, label]}<option {value}>{label}</option>{/each}
         </select></label
       >{/if}
   </div>
@@ -89,6 +102,7 @@
     font-size: 12px;
   }
   label {
+    margin-top: 6px;
     display: flex;
     gap: 10px;
     align-items: center;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { emulatedOnly } from "../lib/names";
   import {
     BookOpen,
     Clock3,
@@ -38,7 +39,13 @@
   });
   let items = $derived(
     [
-      { name: "PCGamingWiki", label: "Wiki", icon: BookOpen, url: links.pcgw },
+      // PCGamingWiki covers PC releases, so a ROM-only game has no use for it.
+      {
+        name: "PCGamingWiki",
+        label: "Wiki",
+        icon: BookOpen,
+        url: emulatedOnly(game) ? undefined : links.pcgw,
+      },
       { name: "HowLongToBeat", label: "HLTB", icon: Clock3, url: links.hltb },
       {
         name: "Steam Discussions",

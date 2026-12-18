@@ -22,6 +22,8 @@
 
   let saves = $state.raw<SaveState[]>([]);
   let warnings = $state.raw<string[]>([]);
+  let screenshots = $state.raw<string[]>([]);
+  let enlarged = $state<number>();
   let focused = $state(0);
   let shownFor = "";
   // Changes with anything that moves the save files or the files a core needs.
@@ -35,6 +37,8 @@
     if (shownFor !== key) {
       saves = [];
       warnings = [];
+      screenshots = [];
+      enlarged = undefined;
       shownFor = key;
     }
     let current = true;
@@ -43,6 +47,7 @@
         if (!current) return;
         saves = status.saves;
         warnings = status.warnings;
+        screenshots = status.screenshots ?? [];
       })
       .catch(() => {});
     return () => (current = false);
@@ -74,6 +79,18 @@
     </div>
   </section>{/if}
 
+{#if screenshots.length}<section class="shots">
+    <h2>Your screenshots</h2>
+    <div>
+      {#each screenshots as shot, i}<button
+          class:enlarged={enlarged === i}
+          aria-label={enlarged === i ? "Shrink screenshot" : `Enlarge screenshot ${i + 1}`}
+          onclick={() => (enlarged = enlarged === i ? undefined : i)}
+          ><img src={shot} alt={`Your screenshot ${i + 1}`} /></button
+        >{/each}
+    </div>
+  </section>{/if}
+
 <style>
   .emulation-warning {
     display: flex;
@@ -94,6 +111,20 @@
   }
   .save-states {
     margin-bottom: 26px;
+  }
+  .shots {
+    margin-bottom: 26px;
+  }
+  .shots div {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+  .shots button.enlarged {
+    grid-column: 1 / -1;
+  }
+  .shots button.enlarged img {
+    aspect-ratio: auto;
   }
   .save-states div {
     display: grid;

@@ -228,6 +228,10 @@ export interface EmulatedCopy {
   platform: ConsoleId;
   profileId: string;
   gamePath: string;
+  /** A RetroArch core for this game instead of the profile's. */
+  core?: string;
+  /** Screen look for this game; unset follows the system's. */
+  look?: string;
 }
 export interface EmulatedGameInput {
   title: string;

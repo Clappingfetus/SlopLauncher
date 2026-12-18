@@ -14,6 +14,46 @@ use tauri::State;
 /// Slot number of RetroArch's automatic save state.
 pub const AUTO_SLOT: i32 = -1;
 const MAX_STATES: usize = 12;
+const MAX_SCREENSHOTS: usize = 8;
+
+/// Shader presets from RetroArch's own download, per look.
+const LOOKS: &[(&str, &str)] = &[
+    ("crt", "crt/crt-geom"),
+    ("lcd", "handheld/lcd-grid-v2"),
+    ("sharp", "pixel-art-scaling/sharp-bilinear-simple"),
+];
+
+/// The look chosen for a system on its page.
+pub(super) fn system_look(extras: Option<&serde_json::Value>, platform: &str) -> Option<String> {
+    extras?.get("systemLooks")?.get(platform)?.as_str().map(str::to_string)
+}
+
+/// The arguments that apply a look to one launch. No look leaves RetroArch alone.
+pub(super) fn look_args(exe: &Path, look: Option<&str>) -> Result<Vec<String>, String> {
+    let Some(look) = look.filter(|l| !l.is_empty()) else {
+        return Ok(vec![]);
+    };
+    if look == "off" {
+        // An empty preset also switches off RetroArch's automatic ones.
+        return Ok(vec!["--set-shader=".into()]);
+    }
+    let Some((_, preset)) = LOOKS.iter().find(|(id, _)| *id == look) else {
+        return Ok(vec![]);
+    };
+    let ra = RetroArch::read(exe, Path::new(""));
+    // The old OpenGL driver runs GLSL presets; every other driver runs Slang.
+    let gl = ra.cfg.get("video_driver").is_some_and(|d| d == "gl");
+    let (folder, ext) = if gl { ("shaders_glsl", "glslp") } else { ("shaders_slang", "slangp") };
+    let shaders = ra.folder("video_shader_dir", "shaders");
+    let mut file = shaders.join(folder).join(format!("{preset}.{ext}"));
+    if !file.is_file() && *preset == LOOKS[2].1 {
+        file = shaders.join(folder).join(format!("interpolation/sharp-bilinear-simple.{ext}"));
+    }
+    if !file.is_file() {
+        return Err("This screen look needs RetroArch's shaders. In RetroArch, open Online Updater and update Slang Shaders.".into());
+    }
+    Ok(vec![format!("--set-shader={}", file.display())])
+}
 
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +66,8 @@ pub struct SaveState {
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    /// Pictures taken in RetroArch, newest first, as data URLs.
+    pub screenshots: Vec<String>,
     pub saves: Vec<SaveState>,
     pub warnings: Vec<String>,
 }
@@ -122,6 +164,45 @@ impl RetroArch {
             })
             .collect()
     }
+    /// RetroArch names a screenshot after the game, then the date and time.
+    fn screenshots(&self, game: &Path) -> Vec<String> {
+        let Some(stem) = game.file_stem().and_then(|s| s.to_str()) else {
+            return vec![];
+        };
+        let dir = if self.on("screenshots_in_content_dir") {
+            game.parent().unwrap_or(Path::new("")).to_path_buf()
+        } else {
+            let mut dir = self.folder("screenshot_directory", "screenshots");
+            if self.on("sort_screenshots_by_content_enable") {
+                if let Some(folder) = game.parent().and_then(Path::file_name) {
+                    dir.push(folder);
+                }
+            }
+            dir
+        };
+        let prefix = format!("{}-", stem.to_lowercase());
+        let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let stamp = name.strip_prefix(&prefix)?.strip_suffix(".png")?;
+                if stamp.len() < 6 || !stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+                    return None;
+                }
+                let meta = entry.metadata().ok().filter(|m| m.len() <= 4_000_000)?;
+                Some((meta.modified().ok()?, entry.path()))
+            })
+            .collect();
+        found.sort_by(|a, b| b.0.cmp(&a.0));
+        found
+            .into_iter()
+            .take(MAX_SCREENSHOTS)
+            .filter_map(|(_, path)| std::fs::read(path).ok())
+            .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+            .collect()
+    }
     /// Required system files the core lists that are not there. Files marked for a
     /// region are alternatives: one of them is enough.
     fn missing_files(&self, game: &Path) -> Vec<String> {
@@ -177,15 +258,20 @@ pub fn status(copy: &Copy, db: &rusqlite::Connection) -> Status {
     let plan = super::settings(db).and_then(|s| {
         let launch = super::plan(copy, &s.emulators)?;
         let e = copy.emulation.as_ref().ok_or("No emulator is set up.")?;
-        Ok((launch, super::profile(&s.emulators, &e.profile_id)?.clone(), e.game_path.clone()))
+        let profile = super::profile(&s.emulators, &e.profile_id)?;
+        let core = super::core_path(e, profile, &launch.executable)?;
+        Ok((launch, profile.kind == "retroarch", core, e.game_path.clone()))
     });
     match plan {
-        Err(problem) => Status { saves: vec![], warnings: vec![problem] },
-        Ok((launch, profile, game)) if profile.kind == "retroarch" => {
-            let core = profile.core_path.unwrap_or_default();
+        Err(problem) => Status { warnings: vec![problem], ..Default::default() },
+        Ok((launch, true, core, game)) => {
             let ra = RetroArch::read(&launch.executable, Path::new(&core));
             let game = PathBuf::from(game);
-            Status { saves: ra.save_states(&game), warnings: ra.warnings(&game) }
+            Status {
+                screenshots: ra.screenshots(&game),
+                saves: ra.save_states(&game),
+                warnings: ra.warnings(&game),
+            }
         }
         Ok(_) => Status::default(),
     }
@@ -275,6 +361,32 @@ mod tests {
         std::fs::write(root.join("system/us.bin"), b"x").unwrap();
         assert!(ra.warnings(game).is_empty());
         assert_eq!(ra.missing_files(Path::new("C:/roms/Game.fds")), ["disksys.rom"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn finds_this_games_screenshots_only() {
+        let (root, exe) = setup();
+        std::fs::create_dir_all(root.join("screenshots")).unwrap();
+        for name in ["Game-261218-101500.png", "Game-2 (USA)-261218-101500.png", "Game.png"] {
+            std::fs::write(root.join("screenshots").join(name), b"x").unwrap();
+        }
+        let ra = RetroArch::read(&exe, Path::new("x_libretro.dll"));
+        assert_eq!(ra.screenshots(Path::new("C:/roms/Game.sfc")).len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn applies_a_look_only_when_its_preset_exists() {
+        let (root, exe) = setup();
+        assert!(look_args(&exe, None).unwrap().is_empty());
+        assert_eq!(look_args(&exe, Some("off")).unwrap(), ["--set-shader="]);
+        assert!(look_args(&exe, Some("crt")).is_err());
+        std::fs::create_dir_all(root.join("shaders/shaders_slang/crt")).unwrap();
+        std::fs::write(root.join("shaders/shaders_slang/crt/crt-geom.slangp"), b"x").unwrap();
+        assert!(look_args(&exe, Some("crt")).unwrap()[0].ends_with("crt-geom.slangp"));
+        let extras = serde_json::json!({ "systemLooks": { "nes": "crt" } });
+        assert_eq!(system_look(Some(&extras), "nes").as_deref(), Some("crt"));
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { FolderPlus } from "@lucide/svelte";
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type { Game, LibraryGroup } from "../lib/types";
   import GameCard from "./GameCard.svelte";
   import { gridLayout } from "../lib/grid-layout";
@@ -25,6 +25,7 @@
     selectionMode = false,
     selectedIds = new Set<string>(),
     onselect,
+    header,
   }: {
     games: Game[];
     groups?: LibraryGroup[];
@@ -44,11 +45,16 @@
     selectionMode?: boolean;
     selectedIds?: Set<string>;
     onselect?: (game: Game, event: MouseEvent) => void;
+    /** Content that scrolls away above the first row. */
+    header?: Snippet;
   } = $props();
   let width = $state(900),
     height = $state(700),
     top = $state(0),
-    viewport = $state<HTMLDivElement>();
+    viewport = $state<HTMLDivElement>(),
+    lead = $state(0);
+  // Scroll position within the rows, past the header.
+  let rowTop = $derived(Math.max(0, top - (header ? lead : 0)));
   let gap = $derived(compact ? 16 : 24);
   let minimumWidth = $derived(Math.round(coverSize * (compact ? 0.75 : 1)));
   const artworkOwner = {};
@@ -64,9 +70,9 @@
     ((width - gap * (columns - 1)) / columns) * 1.5 + (compact ? 60 : 78),
   );
   let layout = $derived(gridLayout(games, groups, columns, rowHeight));
-  let first = $derived(layout.rowAt(top));
+  let first = $derived(layout.rowAt(rowTop));
   let last = $derived(
-    Math.min(layout.rowCount, layout.rowAt(top + height) + 1),
+    Math.min(layout.rowCount, layout.rowAt(rowTop + height) + 1),
   );
   let start = $derived(Math.max(0, first - 1));
   let end = $derived(Math.min(layout.rowCount, last + 1));
@@ -76,7 +82,7 @@
   export async function jumpToGroup(id: string) {
     const offset = layout.groupOffsets.get(id);
     if (offset === undefined || !viewport) return;
-    viewport.scrollTop = offset;
+    viewport.scrollTop = offset + (header ? lead : 0);
     if (viewport.scrollTop !== top) {
       direction = viewport.scrollTop > top ? 1 : -1;
       top = viewport.scrollTop;
@@ -100,6 +106,7 @@
     if (!viewport) return;
     void layout.height;
     void rowHeight;
+    void lead;
     const measuredWidth = width,
       measuredHeight = height,
       reset = scrollReset,
@@ -149,6 +156,9 @@
     onscroll(top);
   }}
 >
+  {#if header}<div class="virtual-lead" bind:offsetHeight={lead}>
+      {@render header()}
+    </div>{/if}
   <div style:height={`${layout.height}px`} class="virtual-space">
     {#each visible as row (row.key)}
       {#if row.games}
@@ -167,10 +177,10 @@
               {selectionMode}
               selected={selectedIds.has(game.id)}
               {onselect}
-              thumbnail={row.top + row.height > top && row.top < top + height
+              thumbnail={row.top + row.height > rowTop && row.top < rowTop + height
                 ? thumbnail
                 : Math.min(thumbnail, 256)}
-              priority={row.top + row.height > top && row.top < top + height
+              priority={row.top + row.height > rowTop && row.top < rowTop + height
                 ? 0
                 : 1}
               {onopen}

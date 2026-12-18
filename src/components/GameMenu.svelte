@@ -25,6 +25,8 @@
     copyId,
     browseUnavailable,
     ondetails,
+    browseLabel = "Browse Game Files",
+    banishLabel = "Banish…",
     onplay,
     playLabel = "Play",
     playUnavailable = "",
@@ -55,6 +57,8 @@
     gameId: string;
     copyId?: string;
     browseUnavailable: string;
+    browseLabel?: string;
+    banishLabel?: string;
     ondetails: () => void;
     onplay?: () => void;
     playLabel?: string;
@@ -166,6 +170,15 @@
     untrack(() => {
       if (anchor) void show();
       else if (openedIdentity !== JSON.stringify([gameId, copyId])) dismiss();
+    });
+  });
+  // Entries that arrive after opening, such as Continue, must stay on screen.
+  $effect(() => {
+    void actions.length;
+    void tick().then(() => {
+      if (!menu?.matches(":popover-open")) return;
+      const rect = menu.getBoundingClientRect();
+      menu.style.top = `${Math.max(12, Math.min(rect.top, innerHeight - rect.height - 12))}px`;
     });
   });
   onMount(() => {
@@ -329,7 +342,10 @@
           onclick={() => {
             dismiss();
             action.run();
-          }}><ListPlus size={16} />{action.label}</button
+          }}
+          >{#if action.id === "continue"}<Play size={16} />{:else if action.id === "play-with"}<Gamepad2
+              size={16}
+            />{:else}<ListPlus size={16} />{/if}{action.label}</button
         >{/each}{/if}
     {#if onaddtocollection}<button
         role="menuitem"
@@ -350,7 +366,7 @@
         onclick={() => {
           dismiss(true);
           onbrowse();
-        }}><FolderOpen size={16} />Browse Game Files</button
+        }}><FolderOpen size={16} />{browseLabel}</button
       >
       {#if onartwork}<button
           role="menuitem"
@@ -403,7 +419,7 @@
         onclick={() => {
           onbanish?.();
           dismiss();
-        }}><Trash2 size={16} />Banish…</button
+        }}><Trash2 size={16} />{banishLabel}</button
       >{/if}
   {/if}
 </div>

@@ -81,6 +81,8 @@
   import { emulatedOnly, romFile, shownTitle } from "./lib/names";
   import { groupsVersions, romBase } from "./lib/rom-versions";
   import RecentlyPlayed from "./components/RecentlyPlayed.svelte";
+  import PlayWithForm from "./components/PlayWith.svelte";
+  import { romInfo, screenLooks } from "./lib/rom-info";
   import EmulationDetails from "./components/EmulationDetails.svelte";
   import SystemHeader from "./components/SystemHeader.svelte";
   import DesktopSettings from "./components/DesktopSettings.svelte";
@@ -342,6 +344,7 @@
       | "grouping"
       | "jump-group"
       | "launch"
+      | "playwith"
       | "tags"
       | null
     >(null),
@@ -1912,9 +1915,84 @@
         : []),
     ];
   }
+  // The newest save state of the game whose menu is open or whose page is shown.
+  let latestSave = $state.raw<{ key: string; slot: number }>();
+  $effect(() => {
+    const game = contextGame ?? selected;
+    const copy = game && preferredCopy(game);
+    void saveStateRevision;
+    if (!game || !copy?.emulation || demoMode || !api.desktop) return;
+    const key = versionKey(game.id, copy.id);
+    let current = true;
+    api
+      .emulationStatus(game.id, copy.id)
+      .then((status) => {
+        if (current && status.saves.length)
+          latestSave = { key, slot: status.saves[0].slot };
+        else if (current) latestSave = undefined;
+      })
+      .catch(() => {});
+    return () => (current = false);
+  });
+  function playWith(game: Game, choice: api.PlayWith, remember: boolean) {
+    closeModal();
+    const copy = preferredCopy(game);
+    if (!remember) return void launch(game, undefined, choice);
+    updateGame(game.id, {
+      copies: game.copies.map((c) =>
+        c.id === copy?.id && c.emulation
+          ? { ...c, emulation: { ...c.emulation, profileId: choice.profileId, core: choice.core } }
+          : c,
+      ),
+    });
+    void tick().then(() => {
+      const current = gameIndex.get(game.id);
+      if (current) void launch(current);
+    });
+  }
+  function setGameLook(gameId: string, copyId: string, look: string) {
+    const game = gameIndex.get(gameId);
+    if (!game) return;
+    updateGame(gameId, {
+      copies: game.copies.map((c) =>
+        c.id === copyId && c.emulation
+          ? { ...c, emulation: { ...c.emulation, look: look || undefined } }
+          : c,
+      ),
+    });
+  }
+  function setSystemLook(system: string, look: string) {
+    const looks = { ...settings.extras?.systemLooks };
+    if (look) looks[system] = look;
+    else delete looks[system];
+    settings.extras = { ...settings.extras, systemLooks: looks };
+    persistSettings();
+  }
   function menuActions(game: Game) {
     const copy = preferredCopy(game);
+    const emulated = !!copy?.emulation && !demoMode && api.desktop;
     return [
+      ...(emulated && latestSave?.key === versionKey(game.id, copy!.id)
+        ? [
+            {
+              id: "continue",
+              label: "Continue",
+              run: () => void launch(game, latestSave!.slot),
+            },
+          ]
+        : []),
+      ...(emulated
+        ? [
+            {
+              id: "play-with",
+              label: "Play with…",
+              run: () => {
+                if (selectedId !== game.id) openGame(game);
+                openModal("playwith");
+              },
+            },
+          ]
+        : []),
       ...queueActions(game),
       ...(copy?.source === "manual" && !demoMode
         ? [
@@ -3271,7 +3349,7 @@
         void refreshSteamHistory(true, false);
     }
   }
-  async function launch(g: Game, saveSlot?: number) {
+  async function launch(g: Game, saveSlot?: number, playWith?: api.PlayWith) {
     if (busy) return;
     if (demoMode) {
       notify("Sample game — switch to your library to launch installed games.");
@@ -3319,7 +3397,7 @@
         );
       if (copy.source === "emulated" && failedWrites.has("settings"))
         throw new Error("Retry saving your emulator settings before launching this game.");
-      const result = await api.launchGame(g.id, copy.id, saveSlot);
+      const result = await api.launchGame(g.id, copy.id, saveSlot, playWith);
       // A new session may write a new save state.
       if (copy.emulation) saveStateRevision++;
       sent = true;
@@ -4011,6 +4089,25 @@
     };
   });
 </script>
+
+{#snippet emulatedExtras()}
+  {#if systemFilter}<SystemHeader
+      system={systemFilter}
+      games={presentedGames}
+      profiles={settings.emulators ?? []}
+      onprofile={setSystemProfile}
+      look={settings.extras?.systemLooks?.[systemFilter]}
+      onlook={setSystemLook}
+    />{/if}
+  {#if emulatedSystems.length && !searchActive}<RecentlyPlayed
+      games={emulatedRecent}
+      busy={!!busy}
+      onopen={openGame}
+      onplay={(game) => launch(game)}
+      oncontext={showGameContext}
+    />{/if}
+{/snippet}
+
 
 {#if droppedRoms.length}
   <RomDropDialog
@@ -4937,6 +5034,8 @@
                     openModal("metadata");
                   }}
                   onbrowse={() => void browseGameFiles(selected!)}
+                  browseLabel={preferredCopy(selected)?.emulation ? "Show ROM in Folder" : undefined}
+                  banishLabel={emulatedOnly(selected) ? "Never Add This File Again…" : undefined}
                   onartwork={() => editArtwork(selected!)}
                   onemulation={copy?.emulation
                     ? () => openModal("emulation")
@@ -5135,7 +5234,27 @@
                   >{releaseLabel(selected)}</strong
                 >
               </div>
-              {#if copy?.installPath}<div class="fact install-fact">
+              {#if copy?.emulation}<div class="fact rom-facts">
+                  <span>This file</span>
+                  <dl>
+                    {#each romInfo(selected) as [label, value]}<div>
+                        <dt>{label}</dt>
+                        <dd>{value}</dd>
+                      </div>{/each}
+                  </dl>
+                </div>
+                {#if settings.emulators?.find((p) => p.id === copy?.emulation?.profileId)?.kind === "retroarch"}<label
+                    class="fact look-fact"
+                    ><span>Screen look</span><select
+                      value={copy.emulation.look ?? ""}
+                      onchange={(e) =>
+                        setGameLook(selected!.id, copy!.id, e.currentTarget.value)}
+                      ><option value="">Same as system</option
+                      >{#each screenLooks as [value, label]}<option {value}>{label}</option
+                        >{/each}</select
+                    ></label
+                  >{/if}{/if}
+              {#if copy?.installPath && !copy.emulation}<div class="fact install-fact">
                   <span>Install location</span><code>{copy.installPath}</code>
                 </div>{/if}
               <CompletionTimes game={selected} />
@@ -5375,19 +5494,6 @@
                 >{/each}</select
             >
           </div>{/if}
-        {#if filter === "emulated" && systemFilter}<SystemHeader
-            system={systemFilter}
-            games={presentedGames}
-            profiles={settings.emulators ?? []}
-            onprofile={setSystemProfile}
-          />{/if}
-        {#if filter === "emulated" && emulatedSystems.length && !searchActive}<RecentlyPlayed
-            games={emulatedRecent}
-            busy={!!busy}
-            onopen={openGame}
-            onplay={(game) => launch(game)}
-            oncontext={showGameContext}
-          />{/if}
         {#if showFilters}<div class="expanded-filters">
             <label
               >Source<select
@@ -5571,6 +5677,7 @@
               games.length && queryWords.length &&
               (filter !== "all" || homeShelfFilter)
             )}
+            {#if filter === "emulated"}{@render emulatedExtras()}{/if}
             <div class="empty-state">
             <span class="empty-icon"
               ><Gamepad2 size={31} strokeWidth={1.3} /></span
@@ -5674,6 +5781,7 @@
               >{/if}
           </div>{:else}{#key filter}<VirtualGrid
               bind:this={libraryGrid}
+              header={filter === "emulated" ? emulatedExtras : undefined}
               games={filtered}
               groups={grouped}
               onsavegroup={demoMode
@@ -5787,6 +5895,8 @@
     playLabel={launchAction(contextGame).label}
     playUnavailable={launchAction(contextGame).unavailable}
     onbrowse={() => void browseGameFiles(contextGame!)}
+    browseLabel={preferredCopy(contextGame)?.emulation ? "Show ROM in Folder" : undefined}
+    banishLabel={emulatedOnly(contextGame) ? "Never Add This File Again…" : undefined}
     onartwork={() => editArtwork(contextGame!, contextMenu?.slot ?? "cover")}
     onresetartwork={() =>
       chooseArtwork(contextGame!, contextMenu?.slot ?? "cover", null)}
@@ -5844,7 +5954,9 @@
         {:else if modal === "jump-group"}
           Jump to group
         {:else}
-          {modal === "launch"
+          {modal === "playwith"
+          ? "Play with…"
+          : modal === "launch"
           ? (selected?.title ?? "Launch options")
           : modal === "banished"
           ? "Banished games"
@@ -5902,6 +6014,16 @@
         normalize={groupSearchText}
         onselect={jumpToLibraryGroup}
       />
+    {:else if modal === "playwith" && selected && preferredCopy(selected)?.emulation}
+      {@const copy = preferredCopy(selected)!}
+      {#key versionKey(selected.id, copy.id)}
+        <PlayWithForm
+          emulation={copy.emulation!}
+          profiles={settings.emulators ?? []}
+          onplay={(choice, remember) => playWith(selected!, choice, remember)}
+          oncancel={closeModal}
+        />
+      {/key}
     {:else if modal === "banished"}<BanishedGames
         entries={banishedGroups}
         busy={libraryMutation}

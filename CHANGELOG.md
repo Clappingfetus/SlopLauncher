@@ -14,6 +14,11 @@
 - A RetroArch game's page lists its save states with their pictures. Pick one to carry on from it.
 - Choosing a system shows its own header with one emulator setting for all of its games.
 - The Emulated section starts with your recently played games, for all systems or the one you chose.
+- An emulated game's menu has Continue, which loads its latest save state, and Play with, which tries another core or emulator.
+- Your RetroArch screenshots appear on the game's page.
+- Choose a screen look (CRT, handheld LCD, sharp pixels) for a system or a single game. Looks use RetroArch's own shaders.
+- An emulated game's page lists what its file name says: region, language, translation credits and more.
+- For emulated games, Browse Game Files became Show ROM in Folder, Banish became Never Add This File Again, and the PCGamingWiki button and install folder are gone.
 - Regions, translations and hacks of an emulated game share one tile, with a version picker on its page. Settings can turn this off.
 - Missing BIOS files and emulator problems are shown on the game's page before you play.
 

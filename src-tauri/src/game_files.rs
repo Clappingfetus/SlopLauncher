@@ -47,6 +47,43 @@ fn current_directory(db: &Connection, game_id: &str, copy_id: &str) -> Result<Pa
     directory(&current_copy(db, game_id, copy_id)?)
 }
 
+/// The file to highlight for an emulated copy. A disc playlist stands for its
+/// first disc, which is the one in the person's own ROM folder.
+fn rom_file(copy: &Copy) -> Option<PathBuf> {
+    let path = PathBuf::from(&copy.emulation.as_ref()?.game_path);
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u")) {
+        let first = std::fs::read_to_string(&path).ok().and_then(|text| {
+            text.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(|line| path.parent().unwrap_or(Path::new("")).join(line))
+        });
+        if let Some(disc) = first.filter(|p| p.is_file()) {
+            return Some(disc);
+        }
+    }
+    Some(path)
+}
+
+#[cfg(windows)]
+fn show_file(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    if !path.is_file() {
+        return Err("The game file was not found. Reconnect its drive or update Game Details.".into());
+    }
+    let shell_path = crate::emulation::regular_path(path).replace('/', "\\");
+    // Explorer reads its own command line, so the quotes go around the path only.
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{shell_path}\""))
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Windows Explorer could not show the game file.".into())
+}
+#[cfg(not(windows))]
+fn show_file(_: &Path) -> Result<(), String> {
+    Err("Browsing game files is currently supported on Windows.".into())
+}
+
 #[cfg(windows)]
 fn open_directory(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
@@ -97,6 +134,9 @@ pub async fn browse_game_files(
                 .map_err(|_| "The library is busy. Try again.")?;
             current_copy(&db, &game_id, &copy_id)?
         };
+        if let Some(file) = rom_file(&copy) {
+            return show_file(&file);
+        }
         let path = directory(&copy)?;
         open_directory(&path)
     })

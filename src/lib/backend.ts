@@ -405,19 +405,25 @@ export async function launchGame(
   gameId: string,
   copyId: string,
   saveSlot?: number,
+  playWith?: PlayWith,
 ): Promise<LaunchResult> {
   if (!desktop) throw new Error("Open the desktop app to launch your games.");
-  return invoke("launch_game", { gameId, copyId, saveSlot });
+  return invoke("launch_game", { gameId, copyId, saveSlot, playWith });
 }
 export interface SaveState {
   slot: number;
   modifiedMs: number;
   thumbnail?: string | null;
 }
+/** A one-off emulator choice for a launch. */
+export interface PlayWith {
+  profileId: string;
+  core?: string;
+}
 export async function emulationStatus(
   gameId: string,
   copyId: string,
-): Promise<{ saves: SaveState[]; warnings: string[] }> {
+): Promise<{ saves: SaveState[]; warnings: string[]; screenshots: string[] }> {
   return invoke("emulation_status", { gameId, copyId });
 }
 export async function steamMetadata(appId: number): Promise<StoreMetadata> {
