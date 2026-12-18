@@ -1,31 +1,21 @@
 <script lang="ts">
   import { consoleOf } from "../lib/console-view";
   import { consoleName, profileServes, type ConsoleId, type EmulatorProfile } from "../lib/emulation";
-  import { shownTitle } from "../lib/names";
   import type { Game } from "../lib/types";
-  import Cover from "./Cover.svelte";
 
   let {
     system,
     games,
     profiles,
-    onopen,
     onprofile,
   }: {
     system: string;
     games: Game[];
     profiles: EmulatorProfile[];
-    onopen: (game: Game) => void;
     onprofile: (system: string, profileId: string) => void;
   } = $props();
 
   let mine = $derived(games.filter((g) => consoleOf(g) === system));
-  let recent = $derived(
-    mine
-      .filter((g) => g.launcherActivity)
-      .sort((a, b) => b.launcherActivity!.lastLaunchedAt - a.launcherActivity!.lastLaunchedAt)
-      .slice(0, 6),
-  );
   let launches = $derived(
     mine.reduce((sum, g) => sum + (g.launcherActivity?.launchCount ?? 0), 0),
   );
@@ -39,9 +29,7 @@
     );
     return used.size === 1 ? [...used][0] : "";
   });
-  let backdrop = $derived(
-    (recent[0] ?? mine.find((g) => g.hero))?.hero ?? mine.find((g) => g.hero)?.hero,
-  );
+  let backdrop = $derived(mine.find((g) => g.hero)?.hero);
 </script>
 
 <section class="system-hero">
@@ -64,13 +52,6 @@
         </select></label
       >{/if}
   </div>
-  {#if recent.length}<div class="recent" role="group" aria-label="Recently played">
-      {#each recent as game (game.id)}<button
-          title={shownTitle(game)}
-          aria-label={`Open ${shownTitle(game)}`}
-          onclick={() => onopen(game)}><Cover {game} /></button
-        >{/each}
-    </div>{/if}
 </section>
 
 <style>
@@ -95,8 +76,7 @@
     background-position: center;
     opacity: 0.18;
   }
-  .about,
-  .recent {
+  .about {
     position: relative;
   }
   h2 {
@@ -121,25 +101,5 @@
     border-radius: 6px;
     padding: 6px 8px;
     font-size: 12px;
-  }
-  .recent {
-    display: flex;
-    gap: 8px;
-  }
-  .recent button {
-    width: 62px;
-    aspect-ratio: 2 / 3;
-    padding: 0;
-    overflow: hidden;
-    border-radius: 5px;
-    font-size: 8px;
-  }
-  .recent button :global(*) {
-    font-size: 8px !important;
-  }
-  .recent button :global(img),
-  .recent button > :global(*) {
-    width: 100%;
-    height: 100%;
   }
 </style>

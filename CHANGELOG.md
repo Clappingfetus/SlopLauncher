@@ -12,7 +12,8 @@
 - An emulated game can be listed under its file name instead of its title.
 - The Emulated section has a button for each system, a filter for original releases, fan translations and ROM hacks, and a label on translated and hacked games.
 - A RetroArch game's page lists its save states with their pictures. Pick one to carry on from it.
-- Choosing a system shows its own header with recently played games and one emulator setting for all of its games.
+- Choosing a system shows its own header with one emulator setting for all of its games.
+- The Emulated section starts with your recently played games, for all systems or the one you chose.
 - Regions, translations and hacks of an emulated game share one tile, with a version picker on its page. Settings can turn this off.
 - Missing BIOS files and emulator problems are shown on the game's page before you play.
 

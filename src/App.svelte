@@ -71,13 +71,16 @@
   import HoverCard from "./components/HoverCard.svelte";
   import {
     consoleCounts,
+    consoleOf,
     inConsoleView,
+    recentlyPlayed,
     romKindNames,
     type RomKind,
   } from "./lib/console-view";
   import { preferProfile } from "./lib/system-profile";
   import { emulatedOnly, romFile, shownTitle } from "./lib/names";
-  import { groupsVersions } from "./lib/rom-versions";
+  import { groupsVersions, romBase } from "./lib/rom-versions";
+  import RecentlyPlayed from "./components/RecentlyPlayed.svelte";
   import EmulationDetails from "./components/EmulationDetails.svelte";
   import SystemHeader from "./components/SystemHeader.svelte";
   import DesktopSettings from "./components/DesktopSettings.svelte";
@@ -823,6 +826,17 @@
     )
       systemFilter = "";
   });
+  let emulatedRecent = $derived(
+    filter === "emulated"
+      ? recentlyPlayed(
+          presentedGames.filter((g) => !g.hidden || settings.showHiddenGames),
+          systemFilter,
+          kindFilter,
+          (g) =>
+            groupsVersions(settings) ? `${consoleOf(g)}:${romBase(g) || g.id}` : g.id,
+        )
+      : [],
+  );
   let usesScopedSort = $derived(homeShelfFilter !== null || filter === "recent");
   let librarySort = $derived(usesScopedSort ? scopedSort : sort);
   let queryWords = $derived(searchWords(query));
@@ -5365,8 +5379,14 @@
             system={systemFilter}
             games={presentedGames}
             profiles={settings.emulators ?? []}
-            onopen={openGame}
             onprofile={setSystemProfile}
+          />{/if}
+        {#if filter === "emulated" && emulatedSystems.length && !searchActive}<RecentlyPlayed
+            games={emulatedRecent}
+            busy={!!busy}
+            onopen={openGame}
+            onplay={(game) => launch(game)}
+            oncontext={showGameContext}
           />{/if}
         {#if showFilters}<div class="expanded-filters">
             <label

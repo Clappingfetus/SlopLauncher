@@ -45,3 +45,27 @@ export function consoleCounts(games: Game[]) {
 export function inConsoleView(game: Game, system: string, kind: RomKind | "") {
   return (!system || consoleOf(game) === system) && (!kind || romKind(game) === kind);
 }
+
+/**
+ * The last games played in a view, newest first. Versions of one game count
+ * once, as the file that was played last.
+ */
+export function recentlyPlayed(
+  games: Game[],
+  system: string,
+  kind: RomKind | "",
+  sameGame: (game: Game) => string,
+  limit = 8,
+) {
+  const seen = new Set<string>();
+  return games
+    .filter((g) => g.launcherActivity && consoleOf(g) && inConsoleView(g, system, kind))
+    .sort((a, b) => b.launcherActivity!.lastLaunchedAt - a.launcherActivity!.lastLaunchedAt)
+    .filter((g) => {
+      const key = sameGame(g);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit);
+}
