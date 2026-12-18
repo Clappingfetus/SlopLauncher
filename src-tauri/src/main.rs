@@ -1021,9 +1021,9 @@ fn open_uri(_: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn launch_game(game_id:String,copy_id:String,app:tauri::AppHandle,state:State<'_,AppState>)->Result<play_activity::LaunchResult,String>{
+async fn launch_game(game_id:String,copy_id:String,save_slot:Option<i32>,app:tauri::AppHandle,state:State<'_,AppState>)->Result<play_activity::LaunchResult,String>{
     let copy={let db=state.db.lock().map_err(err)?;let raw=db.query_row("SELECT data FROM games WHERE id=?1",[&game_id],|r|r.get::<_,String>(0)).map_err(|_|"Game not found")?;let game:Game=serde_json::from_str(&raw).map_err(err)?;game.copies.into_iter().find(|c|c.id==copy_id).ok_or("Game copy not found")?};
-    let message=send_launch_request(game_id.clone(),copy_id.clone(),state.clone()).await?;
+    let message=send_launch_request(game_id.clone(),copy_id.clone(),save_slot,state.clone()).await?;
     let activity=if copy.installed {play_activity::record_launch(&*state.db.lock().map_err(err)?,&game_id,&copy_id,&copy.source,&copy.source_id)}else{Ok(None)};
     if copy.installed {
         let target={let db=state.db.lock().map_err(err)?;db.query_row("SELECT data FROM games WHERE id=?1",[&game_id],|r|r.get::<_,String>(0)).ok().and_then(|raw|serde_json::from_str::<Game>(&raw).ok()).and_then(|game|sessions::target(&game,&copy_id,&db))};
@@ -1035,6 +1035,7 @@ async fn launch_game(game_id:String,copy_id:String,app:tauri::AppHandle,state:St
 async fn send_launch_request(
     game_id: String,
     copy_id: String,
+    save_slot: Option<i32>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     let game: Game = {
@@ -1053,7 +1054,7 @@ async fn send_launch_request(
         .ok_or("The selected copy is no longer in your library")?;
     if copy.source == "emulated" {
         let db = state.db.lock().map_err(err)?;
-        return emulation::launch(copy, &db);
+        return emulation::launch(copy, save_slot, &db);
     }
     match copy.source.as_str(){
   "steam"=>{let id=copy.source_id.parse::<u32>().map_err(|_|"Invalid Steam application id")?;let uri=if copy.installed{format!("steam://rungameid/{id}")}else{format!("steam://install/{id}")};open_uri(&uri)?;},
@@ -1341,6 +1342,7 @@ fn main() {
             desktop::set_fullscreen,
             emulation::add_emulated,
             emulation::update_emulated,
+            emulation::saves::emulation_status,
             emulation::validate_emulator_profile,
             emulation::choose_emulated_file,
             emulation::choose_emulator_core,

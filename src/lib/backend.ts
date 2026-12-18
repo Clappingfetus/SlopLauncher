@@ -404,9 +404,21 @@ export async function chooseExecutable(): Promise<string | null> {
 export async function launchGame(
   gameId: string,
   copyId: string,
+  saveSlot?: number,
 ): Promise<LaunchResult> {
   if (!desktop) throw new Error("Open the desktop app to launch your games.");
-  return invoke("launch_game", { gameId, copyId });
+  return invoke("launch_game", { gameId, copyId, saveSlot });
+}
+export interface SaveState {
+  slot: number;
+  modifiedMs: number;
+  thumbnail?: string | null;
+}
+export async function emulationStatus(
+  gameId: string,
+  copyId: string,
+): Promise<{ saves: SaveState[]; warnings: string[] }> {
+  return invoke("emulation_status", { gameId, copyId });
 }
 export async function steamMetadata(appId: number): Promise<StoreMetadata> {
   if (!desktop)

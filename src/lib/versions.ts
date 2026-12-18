@@ -4,6 +4,7 @@ import { sourceNames, type Game, type Copy, type Settings } from "./types";
 import { currentResult, steamId } from "./enrichment-identity";
 import { preferredArtwork } from "./store-artwork";
 import { isEmulated, selectedArtwork } from "./artwork";
+import { groupsRomVersions, isRomGame, romBase, romRank } from "./rom-versions";
 const sameStringList = (a?: string[], b?: string[]) =>
   a === b ||
   (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
@@ -329,6 +330,23 @@ export function versionLibrary(
     if (years.size > 1 || ids.size > 1 || !compatible(list)) continue;
     for (const g of list.slice(1)) join(list[0].id, g.id);
   }
+  // Regions, translations and hacks of one ROM are one game, whatever each file
+  // was matched to in a catalog.
+  const roms = groupsRomVersions(settings);
+  const grouped = (game: Game | undefined) =>
+    !!settings.hideDuplicateGames || (roms && !!game && isRomGame(game));
+  if (roms) {
+    const first = new Map<string, string>();
+    for (const g of games) {
+      if (!isRomGame(g)) continue;
+      const base = romBase(g);
+      if (!base) continue;
+      const key = domain(g) + ":" + base;
+      const other = first.get(key);
+      if (other === undefined) first.set(key, g.id);
+      else if (root(other) !== root(g.id)) parent.set(root(g.id), root(other));
+    }
+  }
   const groups = new Map<string, Game[]>();
   for (const g of games) {
     const key = root(g.id),
@@ -428,6 +446,8 @@ export function versionLibrary(
       );
       if (chosen) break;
     }
+    if (!chosen && all.length > 1 && all.every(isRomGame))
+      chosen = [...options].sort((a, b) => romRank(a.game) - romRank(b.game))[0];
     chosen ??= options.find((v) => v.game.preferredCopy === v.copy.id);
     chosen ??= settings.hideDuplicateGames
       ? (options.find(
@@ -453,10 +473,10 @@ export function versionLibrary(
       : { ...chosen.game, preferredCopy: chosen.copy.id };
   }
   function collapse(list: Game[], matchesCopy?: (copy: Copy) => boolean): Game[] {
-    if (!settings.hideDuplicateGames) return list;
+    if (!settings.hideDuplicateGames && !roms) return list;
     const buckets = new Map<string, Game | Game[]>();
     for (const game of list) {
-      const key = root(game.id);
+      const key = grouped(game) ? root(game.id) : game.id;
       const bucket = buckets.get(key);
       if (Array.isArray(bucket)) bucket.push(game);
       else buckets.set(key, bucket ? [bucket, game] : game);
@@ -464,7 +484,12 @@ export function versionLibrary(
     const collapsed: Game[] = [];
     for (const bucket of buckets.values()) {
       if (Array.isArray(bucket)) collapsed.push(choose(bucket, matchesCopy));
-      else collapsed.push(bucket.copies.length <= 1 ? bucket : choose([bucket], matchesCopy));
+      else
+        collapsed.push(
+          bucket.copies.length <= 1 || !grouped(bucket)
+            ? bucket
+            : choose([bucket], matchesCopy),
+        );
     }
     return collapsed;
   }
@@ -517,16 +542,18 @@ export function versionLibrary(
     return shown;
   }
   function count(list: Game[]): number {
-    if (!settings.hideDuplicateGames) return list.length;
+    if (!settings.hideDuplicateGames && !roms) return list.length;
     const groups = new Set<string>();
-    for (const game of list) groups.add(root(game.id));
+    for (const game of list) groups.add(grouped(game) ? root(game.id) : game.id);
     return groups.size;
   }
   const counts = (list: Game[], showHidden: boolean) =>
     countLibraryGames(
       list,
       showHidden,
-      settings.hideDuplicateGames ? root : undefined,
+      settings.hideDuplicateGames || roms
+        ? (id: string) => (grouped(byId.get(id)) ? root(id) : id)
+        : undefined,
     );
   return { members, versions, collapse, count, counts, choose, withArtwork, withPresentation };
 }

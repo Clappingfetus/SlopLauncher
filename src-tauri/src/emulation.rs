@@ -12,6 +12,7 @@ pub mod achievements;
 pub mod retroarch;
 pub mod arcade;
 pub mod roms;
+pub mod saves;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -391,13 +392,25 @@ pub fn executable(copy: &Copy, db: &Connection) -> Option<std::path::PathBuf> {
     let settings = settings(db).ok()?;
     Some(plan(copy, &settings.emulators).ok()?.command().get_program().into())
 }
-pub fn launch(copy: &Copy, db: &Connection) -> Result<String, String> {
+pub fn launch(copy: &Copy, save_slot: Option<i32>, db: &Connection) -> Result<String, String> {
     let settings = settings(db)?;
-    let plan = plan(copy, &settings.emulators)?;
+    let mut plan = plan(copy, &settings.emulators)?;
+    if let Some(slot) = save_slot {
+        let id = copy.emulation.as_ref().map(|e| e.profile_id.as_str()).unwrap_or_default();
+        if profile(&settings.emulators, id)?.kind != "retroarch" {
+            return Err("Starting from a save state works with RetroArch profiles.".into());
+        }
+        plan.args.splice(0..0, saves::resume_args(slot)?);
+    }
+    // Looked up before the emulator starts, so the message reflects this launch.
+    let warnings = saves::status(copy, db).warnings;
     plan.command().spawn().map_err(|_| {
         "The emulator could not start. Check its executable and dependencies in Settings."
     })?;
-    Ok("Launch request sent to the emulator.".into())
+    Ok(match warnings.first() {
+        Some(warning) => format!("Launch request sent to the emulator. {warning}"),
+        None => "Launch request sent to the emulator.".into(),
+    })
 }
 pub(crate) fn copy_for(p: &Profile, path: &str, id: String, platform: Option<&str>) -> Result<Copy, String> {
     check_profile(p)?;

@@ -75,7 +75,11 @@
     romKindNames,
     type RomKind,
   } from "./lib/console-view";
+  import { preferProfile } from "./lib/system-profile";
   import { emulatedOnly, romFile, shownTitle } from "./lib/names";
+  import { groupsVersions } from "./lib/rom-versions";
+  import EmulationDetails from "./components/EmulationDetails.svelte";
+  import SystemHeader from "./components/SystemHeader.svelte";
   import DesktopSettings from "./components/DesktopSettings.svelte";
   import { GIB, installedBytes } from "./lib/game-facts";
   import { createViewHistory, type View } from "./lib/view-history";
@@ -292,6 +296,7 @@
     installedOnly = $state(false),
     tagFilter = $state(""),
     sourceFilter = $state(""),
+    saveStateRevision = $state(0),
     // Narrow the Emulated section only.
     systemFilter = $state(""),
     kindFilter = $state<RomKind | "">(""),
@@ -682,7 +687,7 @@
       presentCached(game, providers.revision),
     );
     const matchesCopy = detailsCopyScopeId === game.id ? scopedCopyMatcher : undefined;
-    return settings.hideDuplicateGames || matchesCopy
+    return groupsVersions(settings) || matchesCopy
       ? versionsIndex.choose([presented], matchesCopy)
       : presented;
   });
@@ -768,7 +773,7 @@
   let folderCounts = $derived.by(() => {
     const index = gameIndex;
     const showHidden = settings.showHiddenGames;
-    if (!settings.hideDuplicateGames)
+    if (!groupsVersions(settings))
       return collectionCounts(resolvedCollections, (id) => {
         if (showHidden) return index.has(id);
         const game = index.get(id);
@@ -824,7 +829,7 @@
   let searchActive = $derived(queryWords.length > 0);
   let matchShelfVersions = $derived(
     homeShelfFilter !== null &&
-      settings.hideDuplicateGames &&
+      groupsVersions(settings) &&
       (installedOnly || !!sourceFilter || !!tagFilter || searchActive),
   );
   // Keep the shelf's rank when a matching version has different release or
@@ -835,7 +840,7 @@
       librarySort === homeShelfSorts[homeShelfFilter],
   );
   let collapseLibraryVersions = $derived(
-    settings.hideDuplicateGames && (!browsingOrderedShelf || matchShelfVersions),
+    groupsVersions(settings) && (!browsingOrderedShelf || matchShelfVersions),
   );
   let scopedGames = $derived.by(() => {
     const shelf = homeShelfFilter
@@ -916,7 +921,7 @@
   let detailsOrigin = $state<"home" | "library">("home");
   let detailsFromSearch = false;
   let homeGames = $derived.by(() => {
-    if (!settings.hideDuplicateGames) return collapsedBrowsable;
+    if (!groupsVersions(settings)) return collapsedBrowsable;
     return collapsedBrowsable.map((g) => {
       const members = versionsIndex.members(g.id);
       const addedAt = members.reduce(
@@ -928,7 +933,7 @@
   });
   let homeCollectionGames = $derived.by(() => {
     const lists = homeCollectionMembers(browsablePresented, resolvedCollections);
-    if (settings.hideDuplicateGames) {
+    if (groupsVersions(settings)) {
       for (const [id, members] of lists)
         lists.set(id, versionsIndex.collapse(members));
     }
@@ -2364,6 +2369,35 @@
     ratingFilter = 0;
     window.history.replaceState({}, "");
   }
+  /** Every game and ROM folder of one system moves to the chosen emulator. */
+  function setSystemProfile(system: string, profileId: string) {
+    games = games.map((game) =>
+      game.copies.some(
+        (c) => c.emulation?.platform === system && c.emulation.profileId !== profileId,
+      )
+        ? {
+            ...game,
+            copies: game.copies.map((c) =>
+              c.emulation?.platform === system
+                ? { ...c, emulation: { ...c.emulation, profileId } }
+                : c,
+            ),
+          }
+        : game,
+    );
+    persist();
+    settings.emulators = preferProfile(settings.emulators ?? [], system, profileId);
+    settings.romFolders = settings.romFolders?.map((folder) =>
+      folder.platform === system ? { ...folder, profileId } : folder,
+    );
+    persistSettings();
+    notify(`${consoleName(system)} games now use this emulator.`);
+  }
+  // A grouped tile stands for several files; only the shown one is removed.
+  const removeLabel = (id: string) =>
+    groupsVersions(settings) && versionsIndex.members(id).length > 1
+      ? "Remove This Version"
+      : "Remove from Library";
   function searchFullLibrary() {
     const currentQuery = query;
     navigate("all");
@@ -3223,7 +3257,7 @@
         void refreshSteamHistory(true, false);
     }
   }
-  async function launch(g: Game) {
+  async function launch(g: Game, saveSlot?: number) {
     if (busy) return;
     if (demoMode) {
       notify("Sample game — switch to your library to launch installed games.");
@@ -3271,7 +3305,9 @@
         );
       if (copy.source === "emulated" && failedWrites.has("settings"))
         throw new Error("Retry saving your emulator settings before launching this game.");
-      const result = await api.launchGame(g.id, copy.id);
+      const result = await api.launchGame(g.id, copy.id, saveSlot);
+      // A new session may write a new save state.
+      if (copy.emulation) saveStateRevision++;
       sent = true;
       if (copy.installed && settings.extras?.minimizeOnLaunch)
         void invoke("minimize_window").catch(() => {});
@@ -4557,6 +4593,27 @@
               </div>
               <div class="setting-row">
                 <div>
+                  <strong>Group ROM versions</strong>
+                  <p>
+                    One tile for the regions, translations and hacks of an
+                    emulated game, with a version picker on its page.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Group ROM versions"
+                  checked={!settings.extras?.separateRomVersions}
+                  onchange={(e) => {
+                    settings.extras = {
+                      ...settings.extras,
+                      separateRomVersions: !e.currentTarget.checked,
+                    };
+                    persistSettings();
+                  }}
+                />
+              </div>
+              <div class="setting-row">
+                <div>
                   <strong>Preferred platform</strong>
                   <p>
                     Default version for duplicates. A manually selected version
@@ -4840,6 +4897,7 @@
                   onremove={!demoMode && emulatedOnly(selected)
                     ? () => removeEmulatedGames([selected!.id])
                     : undefined}
+                  removeLabel={removeLabel(selected.id)}
                   onfilename={romFile(selected)
                     ? () => toggleFileName([selected!.id], !selected!.preferFileName)
                     : undefined}
@@ -4883,6 +4941,16 @@
           </div>
           <div class="details-columns">
             <div class="details-main">
+              {#if api.desktop && !demoMode && copy?.emulation}<EmulationDetails
+                  gameId={selected.id}
+                  {copy}
+                  revision={saveStateRevision}
+                  profile={settings.emulators?.find(
+                    (p) => p.id === copy?.emulation?.profileId,
+                  )}
+                  busy={!!busy}
+                  onplay={(slot) => launch(selected!, slot)}
+                />{/if}
               <section class="about-section">
                 <h2>About the game</h2>
                 <p>
@@ -5100,7 +5168,7 @@
         onlaunch={launch}
         oncontext={showGameContext}
         versionCount={(game) =>
-          settings.hideDuplicateGames
+          groupsVersions(settings)
             ? versionsIndex.versions(game.id).length
             : game.copies.length}
         onsources={showSources}
@@ -5293,6 +5361,13 @@
                 >{/each}</select
             >
           </div>{/if}
+        {#if filter === "emulated" && systemFilter}<SystemHeader
+            system={systemFilter}
+            games={presentedGames}
+            profiles={settings.emulators ?? []}
+            onopen={openGame}
+            onprofile={setSystemProfile}
+          />{/if}
         {#if showFilters}<div class="expanded-filters">
             <label
               >Source<select
@@ -5602,7 +5677,7 @@
               selectedIds={selectionIds}
               onselect={demoMode ? undefined : selectGame}
               versionCount={(game) =>
-                settings.hideDuplicateGames
+                groupsVersions(settings)
                   ? versionsIndex.versions(game.id).length
                   : game.copies.length}
               initialScroll={libraryScroll}
@@ -5712,7 +5787,7 @@
       : undefined}
     removeLabel={contextActionIds.length > 1
       ? `Remove ${contextActionIds.length} games`
-      : "Remove from Library"}
+      : removeLabel(contextGame.id)}
     onfilename={!contextMenu.slot && romFile(contextGame)
       ? () => {
           toggleFileName([...contextActionIds], !contextGame!.preferFileName);

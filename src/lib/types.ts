@@ -245,6 +245,8 @@ export interface InterfaceExtras {
   tray?: boolean;
   controller?: boolean;
   seenVersion?: string;
+  /** Show every ROM file as its own tile. */
+  separateRomVersions?: boolean;
   /** The Store leaves out games already in the library unless this is on. */
   storeShowOwned?: boolean;
   startPage?: "home" | "library" | "last";
