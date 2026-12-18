@@ -16,6 +16,8 @@ const INDEX_TTL: Duration = Duration::from_secs(14 * 86_400);
 struct Entry {
     name: String,
     key: String,
+    /// Regional names listed together, as in "Samurai Shodown _ Samurai Spirits".
+    aliases: Vec<String>,
     link: bool,
 }
 type Index = Arc<Vec<Entry>>;
@@ -99,7 +101,13 @@ fn sanitized(name: &str) -> String {
 
 fn entry(name: String, link: bool) -> Option<Entry> {
     let stem = name.strip_suffix(".png")?;
-    Some(Entry { key: key(stem), name, link })
+    let titles = stem.split(" (").next().unwrap_or(stem);
+    let aliases = if titles.contains(" _ ") {
+        titles.split(" _ ").map(key).collect()
+    } else {
+        Vec::new()
+    };
+    Some(Entry { key: key(stem), aliases, name, link })
 }
 
 /// Lower is better: the ROM's own region, then a plain retail release.
@@ -136,15 +144,17 @@ fn select<'a>(entries: &'a [Entry], title: &str, rom: &str) -> Option<&'a Entry>
             return Some(found);
         }
     }
-    [key(title), key(rom)]
-        .iter()
-        .filter(|wanted| !wanted.is_empty())
-        .find_map(|wanted| {
-            entries
-                .iter()
-                .filter(|e| &e.key == wanted)
-                .min_by_key(|e| rank(&e.name, rom))
-        })
+    let wanted = [key(title), key(rom)];
+    let wanted = || wanted.iter().filter(|w| !w.is_empty());
+    let best = |matches: &dyn Fn(&Entry) -> bool| {
+        entries
+            .iter()
+            .filter(|e| matches(e))
+            .min_by_key(|e| rank(&e.name, rom))
+    };
+    wanted()
+        .find_map(|w| best(&|e| &e.key == w))
+        .or_else(|| wanted().find_map(|w| best(&|e| e.aliases.contains(w))))
 }
 
 fn image_url(repository: &str, name: &str) -> String {
@@ -325,6 +335,10 @@ mod tests {
         assert_eq!(pick(&all, "Ren & Stimpy", "Ren & Stimpy (USA)"), Some("Ren _ Stimpy (USA).png"));
         assert_eq!(pick(&all, "Super Mario", "sm"), None);
         assert_eq!(pick(&all, "", ""), None);
+        let arcade = entries(&["Aero Fighters 2 _ Sonic Wings 2.png", "Aero Fighters (World).png"]);
+        let second = Some("Aero Fighters 2 _ Sonic Wings 2.png");
+        assert_eq!(pick(&arcade, "Aero Fighters 2", "sonicwi2"), second);
+        assert_eq!(pick(&arcade, "Sonic Wings 2", "x"), second);
     }
     #[test]
     fn file_lists_and_image_addresses_are_parsed_safely() {
