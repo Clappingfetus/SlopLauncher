@@ -3252,3 +3252,40 @@ dialog.grouping-dialog { width: 980px; max-width: calc(100vw - 40px); }
   margin-top: 6px;
   overflow-wrap: anywhere;
 }
+.system-bar {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0 0 18px;
+}
+.system-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.system-chips button {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.system-chips button:hover {
+  background: var(--surface);
+}
+.system-chips button.chosen {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.system-chips span {
+  color: var(--faint);
+  font-size: 11px;
+}
+.system-bar select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { hoverTitle, shownTitle } from "../lib/names";
+  import { romKind } from "../lib/console-view";
   import { Heart, Play, Download, Eye, EyeOff } from "@lucide/svelte";
   import { consoleName } from "../lib/emulation";
   import { sourceNames, type Game } from "../lib/types";
@@ -41,6 +42,7 @@
   let installed = $derived(!!copy?.installed);
   let action = $derived(launchAction(game));
   let playState = $derived($playStates.get(game.id));
+  let kind = $derived(romKind(game));
 </script>
 
 <article
@@ -125,7 +127,7 @@
       class="game-source-label"
       title={`${copy?.emulation ? consoleName(copy.emulation.platform) : (sourceNames[copy?.source] ?? "Local")}${versionCount > 1 ? ` · ${versionCount} versions` : ""}`}
       >{copy?.emulation
-        ? consoleName(copy?.emulation?.platform)
+        ? `${consoleName(copy?.emulation?.platform)}${kind === "hack" ? " · Hack" : kind === "translation" ? " · Translation" : ""}`
         : (sourceNames[copy?.source] ?? "Local")}{versionCount > 1
         ? ` +${versionCount - 1}`
         : ""}</span

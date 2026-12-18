@@ -69,6 +69,12 @@
   import Shortcuts from "./components/Shortcuts.svelte";
   import WhatsNew from "./components/WhatsNew.svelte";
   import HoverCard from "./components/HoverCard.svelte";
+  import {
+    consoleCounts,
+    inConsoleView,
+    romKindNames,
+    type RomKind,
+  } from "./lib/console-view";
   import { emulatedOnly, romFile, shownTitle } from "./lib/names";
   import DesktopSettings from "./components/DesktopSettings.svelte";
   import { GIB, installedBytes } from "./lib/game-facts";
@@ -286,6 +292,9 @@
     installedOnly = $state(false),
     tagFilter = $state(""),
     sourceFilter = $state(""),
+    // Narrow the Emulated section only.
+    systemFilter = $state(""),
+    kindFilter = $state<RomKind | "">(""),
     activitySource = $state<ActivitySource>("all"),
     statusFilter = $state(""),
     ratingFilter = $state(0),
@@ -793,6 +802,22 @@
     short: "hltb-asc",
     long: "hltb-desc",
   };
+  let emulatedSystems = $derived(
+    filter === "emulated"
+      ? consoleCounts(
+          presentedGames.filter((g) => !g.hidden || settings.showHiddenGames),
+        )
+      : [],
+  );
+  // A system whose last game was removed no longer has a chip to clear it with.
+  $effect(() => {
+    if (
+      filter === "emulated" &&
+      systemFilter &&
+      !emulatedSystems.some((s) => s.id === systemFilter)
+    )
+      systemFilter = "";
+  });
   let usesScopedSort = $derived(homeShelfFilter !== null || filter === "recent");
   let librarySort = $derived(usesScopedSort ? scopedSort : sort);
   let queryWords = $derived(searchWords(query));
@@ -838,6 +863,8 @@
       const members = new Set(shelf?.games.map((g) => g.id));
       scope = presentedGames.filter((g) => members.has(g.id));
     }
+    if (filter === "emulated" && (systemFilter || kindFilter))
+      scope = scope.filter((g) => inConsoleView(g, systemFilter, kindFilter));
     if (statusFilter) scope = scope.filter((g) => g.status === statusFilter);
     if (ratingFilter)
       scope = scope.filter((g) =>
@@ -2330,6 +2357,8 @@
     query = "";
     tagFilter = "";
     sourceFilter = "";
+    systemFilter = "";
+    kindFilter = "";
     activitySource = "all";
     statusFilter = "";
     ratingFilter = 0;
@@ -2656,6 +2685,8 @@
     void installedOnly;
     void tagFilter;
     void sourceFilter;
+    void systemFilter;
+    void kindFilter;
     void activitySource;
     void homeShelfFilter;
     void librarySort;
@@ -5240,6 +5271,28 @@
             </div>
           </div>
         </div>
+        {#if filter === "emulated" && emulatedSystems.length}<div
+            class="system-bar"
+          >
+            <div class="system-chips" role="group" aria-label="Filter by system">
+              <button
+                class:chosen={!systemFilter}
+                aria-pressed={!systemFilter}
+                onclick={() => (systemFilter = "")}>All systems</button
+              >{#each emulatedSystems as system (system.id)}<button
+                  class:chosen={systemFilter === system.id}
+                  aria-pressed={systemFilter === system.id}
+                  onclick={() => (systemFilter = system.id)}
+                  >{system.name}<span>{system.count}</span></button
+                >{/each}
+            </div>
+            <select aria-label="Filter by version" bind:value={kindFilter}
+              ><option value="">All versions</option
+              >{#each Object.entries(romKindNames) as [value, label]}<option
+                  {value}>{label}</option
+                >{/each}</select
+            >
+          </div>{/if}
         {#if showFilters}<div class="expanded-filters">
             <label
               >Source<select

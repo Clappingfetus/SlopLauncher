@@ -10,6 +10,7 @@
 - Emulated games can be removed from the library in their menu. Game files are kept, and a scan adds them again.
 - Hovering an emulated game and its details page show its file name.
 - An emulated game can be listed under its file name instead of its title.
+- The Emulated section has a button for each system, a filter for original releases, fan translations and ROM hacks, and a label on translated and hacked games.
 
 ## v0.15.0 · December 17, 2026
 
