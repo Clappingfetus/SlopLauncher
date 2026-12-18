@@ -1,12 +1,13 @@
 import type { Game } from "./types";
 import { recentSortAt } from "./play-activity";
+import { shownTitle } from "./names";
 
 /** Ranks titles for the quick launcher: prefix, word start, substring, then initials. */
 export function quickMatches(games: Game[], query: string, limit = 8): Game[] {
   const q = query.trim().toLocaleLowerCase();
   const ranked: { game: Game; score: number; played: number }[] = [];
   for (const game of games) {
-    const title = game.title.toLocaleLowerCase();
+    const title = shownTitle(game).toLocaleLowerCase();
     const words = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const score = !q
       ? 0
@@ -23,7 +24,7 @@ export function quickMatches(games: Game[], query: string, limit = 8): Game[] {
     ranked.push({ game, score, played: recentSortAt(game) ?? 0 });
   }
   return ranked
-    .sort((a, b) => a.score - b.score || b.played - a.played || a.game.title.localeCompare(b.game.title))
+    .sort((a, b) => a.score - b.score || b.played - a.played || shownTitle(a.game).localeCompare(shownTitle(b.game)))
     .slice(0, limit)
     .map(({ game }) => game);
 }

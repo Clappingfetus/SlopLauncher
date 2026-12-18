@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { romFile } from "../lib/names";
   import { onMount } from "svelte";
   import type { Game } from "../lib/types";
   import { lastPlayedAt, activity } from "../lib/play-activity";
@@ -58,12 +59,20 @@
 
 {#if shown}<div class="hover-card" role="tooltip" style:left={`${shown.left}px`} style:top={`${shown.top}px`}>
     <strong>{shown.game.title}</strong>
+    {#if romFile(shown.game)}<small>{romFile(shown.game)}</small>{/if}
     <dl>
       {#each rows(shown.game) as [label, value]}<dt>{label}</dt><dd>{value}</dd>{/each}
     </dl>
   </div>{/if}
 
 <style>
+  small {
+    display: block;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
   .hover-card {
     position: fixed;
     z-index: 40;

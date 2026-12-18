@@ -7,6 +7,9 @@
 - A game without box art shows a blurred screenshot with its title.
 - Change Artwork can search every connected art source for any title you type.
 - Change Artwork can use a picture from your computer. The app keeps its own copy.
+- Emulated games can be removed from the library in their menu. Game files are kept, and a scan adds them again.
+- Hovering an emulated game and its details page show its file name.
+- An emulated game can be listed under its file name instead of its title.
 
 ## v0.15.0 · December 17, 2026
 

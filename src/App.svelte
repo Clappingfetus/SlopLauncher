@@ -69,6 +69,7 @@
   import Shortcuts from "./components/Shortcuts.svelte";
   import WhatsNew from "./components/WhatsNew.svelte";
   import HoverCard from "./components/HoverCard.svelte";
+  import { emulatedOnly, romFile, shownTitle } from "./lib/names";
   import DesktopSettings from "./components/DesktopSettings.svelte";
   import { GIB, installedBytes } from "./lib/game-facts";
   import { createViewHistory, type View } from "./lib/view-history";
@@ -959,7 +960,7 @@
   let bigPictureShelves = $derived.by(() => {
     if (!bigPicture) return [];
     const pick = (id: string) => homeShelves.find((s) => s.id === id);
-    const all = [...homeGames].sort((a, b) => a.title.localeCompare(b.title));
+    const all = [...homeGames].sort((a, b) => shownTitle(a).localeCompare(shownTitle(b)));
     return [
       pick("queue"),
       pick("playing"),
@@ -1778,6 +1779,16 @@
         persist();
       },
     );
+  }
+  /** Switches the listed games between their file name and their title. */
+  function toggleFileName(ids: string[], on: boolean) {
+    const chosen = new Set(ids);
+    games = games.map((g) =>
+      chosen.has(g.id) && romFile(g)
+        ? { ...g, preferFileName: on || undefined }
+        : g,
+    );
+    persist();
   }
   function removeManualGame() {
     if (
@@ -4710,7 +4721,15 @@
                       aria-hidden="true">/</span
                     >{/if}<span>{releaseLabel(selected)}</span>{/if}
               </div>
-              <h1 bind:this={detailsTitle!} tabindex="-1">{selected.title}</h1>
+              <h1 bind:this={detailsTitle!} tabindex="-1">{shownTitle(selected)}</h1>
+              {#if romFile(selected)}<p
+                  class="detail-file"
+                  title={copy?.emulation?.gamePath}
+                >
+                  {selected.preferFileName
+                    ? `${selected.title} · ${romFile(selected)}`
+                    : romFile(selected)}
+                </p>{/if}
               <p>
                 {selected.developer ??
                   (copy?.emulation
@@ -4787,6 +4806,13 @@
                   >
                 </div>
                 <GameMenu
+                  onremove={!demoMode && emulatedOnly(selected)
+                    ? () => removeEmulatedGames([selected!.id])
+                    : undefined}
+                  onfilename={romFile(selected)
+                    ? () => toggleFileName([selected!.id], !selected!.preferFileName)
+                    : undefined}
+                  filenameLabel={selected.preferFileName ? "Use Game Title" : "Use File Name"}
                   onuninstall={() => void prepareUninstall(selected!)}
                   uninstallUnavailable={uninstallUnavailable(selected)}
                   gameId={selected.id}
@@ -5623,6 +5649,25 @@
         }
       : undefined}
     onuninstall={() => void prepareUninstall(contextGame!)}
+    onremove={!demoMode &&
+    !contextMenu.slot &&
+    contextActionIds.every((id) => {
+      const game = gameIndex.get(id);
+      return !!game && emulatedOnly(game);
+    })
+      ? () => removeEmulatedGames([...contextActionIds])
+      : undefined}
+    removeLabel={contextActionIds.length > 1
+      ? `Remove ${contextActionIds.length} games`
+      : "Remove from Library"}
+    onfilename={!contextMenu.slot && romFile(contextGame)
+      ? () => {
+          toggleFileName([...contextActionIds], !contextGame!.preferFileName);
+          // Closed here, or the refreshed game would reopen the menu.
+          contextMenu = null;
+        }
+      : undefined}
+    filenameLabel={contextGame.preferFileName ? "Use Game Title" : "Use File Name"}
     onclose={() => (contextMenu = null)}
   />
 {/if}

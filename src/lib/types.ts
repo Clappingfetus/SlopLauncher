@@ -41,6 +41,8 @@ export interface StorePage {
   url: string;
 }
 export interface Game {
+  /** Show the ROM file name in place of the title. */
+  preferFileName?: boolean;
   metadataScan?: { identity: string; attempted: ProviderId[] };
   /** Derived from current duplicate copies; not persisted as personal metadata. */
   reviewSummary?: import("./ratings").RatingRow[];

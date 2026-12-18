@@ -1,5 +1,6 @@
 import type { Game } from "./types";
 import { tagKey } from "./tags";
+import { romFile } from "./names";
 
 export function searchText(text: string) {
   return text
@@ -67,17 +68,19 @@ class GameSearchIndex {
   readonly genres: string[];
   private normalizedText?: string;
   private exactTags?: Set<string>;
+  readonly file: string;
 
   constructor(game: Game) {
     this.title = game.title;
     this.sourceTags = [...(game.tags ?? [])];
     this.genres = [...game.genres];
+    this.file = romFile(game) ?? "";
   }
 
   // Free-text search and exact-tag filters use different normalization rules.
   // Build each representation only when the current view actually reads it.
   get text() {
-    return this.normalizedText ??= searchText([this.title, ...this.sourceTags, ...this.genres].join(" "));
+    return this.normalizedText ??= searchText([this.title, this.file, ...this.sourceTags, ...this.genres].filter(Boolean).join(" "));
   }
 
   get tags() {
@@ -95,6 +98,7 @@ export function searchIndex(game: Game) {
   if (
     old &&
     old.title === game.title &&
+    old.file === (romFile(game) ?? "") &&
     same(old.sourceTags, sourceTags) &&
     same(old.genres, game.genres)
   )

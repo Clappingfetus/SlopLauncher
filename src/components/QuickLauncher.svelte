@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownTitle } from "../lib/names";
   import { onMount } from "svelte";
   import { Search, Play, Download, ChevronRight } from "@lucide/svelte";
   import type { Game } from "../lib/types";
@@ -82,7 +83,7 @@
       <li class:active={i === active}>
         <button onclick={() => choose(game, true)} onpointermove={() => (index = i)}>
           <span class="thumb"><Cover {game} thumbnail={96} priority={0} /></span>
-          <span class="name">{game.title}</span>
+          <span class="name">{shownTitle(game)}</span>
         </button>
         <button
           class="go"

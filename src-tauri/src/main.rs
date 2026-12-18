@@ -87,6 +87,9 @@ pub struct GameRecord<Metadata> {
     pub store_metadata: Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_override: Option<bool>,
+    /// Show the ROM file name in place of the title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefer_file_name: Option<bool>,
     pub id: String,
     pub title: String,
     pub copies: Vec<Copy>,
@@ -962,6 +965,7 @@ fn add_manual(title: String, executable: String, steam_id: Option<u32>) -> Resul
         screenshots: vec![],
         store_metadata: None,
         title_override: None,
+        prefer_file_name: None,
         favorite_updated_at: None,
         hidden_updated_at: None,
         favorite: false,

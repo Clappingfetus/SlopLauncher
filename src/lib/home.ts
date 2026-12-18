@@ -1,6 +1,7 @@
 import { recentSortAt } from "./play-activity";
 import type { Game, GameCollection } from "./types";
 import { mainExtraHours, releaseSpan } from "./game-facts";
+import { shownTitle } from "./names";
 export interface HomeShelf {
   id: string;
   title: string;
@@ -8,7 +9,7 @@ export interface HomeShelf {
   games: Game[];
 }
 export const HOME_ROW_DRAG = "application/x-sloplauncher-home-row";
-const byTitle = (a: Game, b: Game) => a.title.localeCompare(b.title);
+const byTitle = (a: Game, b: Game) => shownTitle(a).localeCompare(shownTitle(b));
 type RankedGame = { game: Game; rank: number };
 const descendingRank = (a: RankedGame, b: RankedGame) =>
   b.rank - a.rank || byTitle(a.game, b.game);

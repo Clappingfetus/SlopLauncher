@@ -112,6 +112,7 @@ pub(crate) fn game(v: &Value) -> Result<Option<Game>, String> {
         screenshots: vec![],
         store_metadata: None,
         title_override: None,
+        prefer_file_name: None,
         favorite_updated_at: None,
         hidden_updated_at: None,
         favorite: false,

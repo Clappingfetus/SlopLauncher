@@ -11,6 +11,7 @@ import { matchesSearch, searchIndex, searchWords } from "./search-index";
 import { playMinutes } from "./play-time";
 import { installedBytes, mainExtraHours, releaseSpan } from "./game-facts";
 import { artworkIdentity } from "./artwork";
+import { shownTitle } from "./names";
 export const sortOptions = [
   ["title", "Title A–Z"],
   ["recent", "Recently played"],
@@ -103,7 +104,7 @@ export function sortGames(
       })
       .sort((a, b) =>
         a.key === b.key
-          ? a.game.title.localeCompare(b.game.title)
+          ? shownTitle(a.game).localeCompare(shownTitle(b.game))
           : a.key - b.key,
       )
       .map(({ game }) => game);
@@ -111,7 +112,7 @@ export function sortGames(
   return [...games].sort(
     sort === "added"
       ? (a, b) => b.addedAt - a.addedAt
-      : (a, b) => a.title.localeCompare(b.title),
+      : (a, b) => shownTitle(a).localeCompare(shownTitle(b)),
   );
 }
 export function filterGames(

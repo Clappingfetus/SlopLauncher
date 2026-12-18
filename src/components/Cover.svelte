@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownTitle } from "../lib/names";
   import type { Game } from "../lib/types";
   import { Gamepad2 } from "@lucide/svelte";
   import {
@@ -174,7 +175,7 @@
         alt=""
         onerror={() => (backdrop = { url: "", src: "" })}
       />{:else}<Gamepad2 size={hero ? 48 : 28} strokeWidth={1} />{/if}
-    <span>{preview && !url ? "Preview unavailable" : game.title}</span>
+    <span>{preview && !url ? "Preview unavailable" : shownTitle(game)}</span>
   </div>{/if}
 
 <style>

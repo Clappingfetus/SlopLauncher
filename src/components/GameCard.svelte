@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hoverTitle, shownTitle } from "../lib/names";
   import { Heart, Play, Download, Eye, EyeOff } from "@lucide/svelte";
   import { consoleName } from "../lib/emulation";
   import { sourceNames, type Game } from "../lib/types";
@@ -67,14 +68,14 @@
           onselect(game, event);
         else onopen(game);
       }}
-      aria-label={`View ${game.title}`}
+      aria-label={`View ${shownTitle(game)}`}
       ><Cover {game} {thumbnail} {priority} /></button
     >
     {#if onselect}<button
         class="card-select"
         class:visible={selectionMode}
         class:active={selected}
-        aria-label={`${selected ? "Deselect" : "Select"} ${game.title}`}
+        aria-label={`${selected ? "Deselect" : "Select"} ${shownTitle(game)}`}
         aria-pressed={selected}
         onclick={(event) => onselect?.(game, event)}
         >{selected ? "✓" : ""}</button
@@ -82,7 +83,7 @@
     {#if onhide && !selectionMode}<button
         class="card-hide"
         class:active={game.hidden}
-        aria-label={`${game.hidden ? "Unhide" : "Hide"} ${game.title}`}
+        aria-label={`${game.hidden ? "Unhide" : "Hide"} ${shownTitle(game)}`}
         title={game.hidden ? "Unhide game" : "Hide game"}
         aria-pressed={!!game.hidden}
         onclick={() => onhide?.(game)}
@@ -93,7 +94,7 @@
     <button
       class:active={game.favorite}
       class="card-favorite"
-      aria-label={`${game.favorite ? "Unfavorite" : "Favorite"} ${game.title}`}
+      aria-label={`${game.favorite ? "Unfavorite" : "Favorite"} ${shownTitle(game)}`}
       title={game.favorite ? "Remove from favorites" : "Add to favorites"}
       aria-pressed={game.favorite}
       onclick={() => onfavorite(game)}
@@ -109,15 +110,15 @@
       class="card-play"
       disabled={!!action.unavailable}
       title={action.unavailable || action.label}
-      aria-label={`${installed ? "Play" : action.storeUrl ? action.label : "Install"} ${game.title}`}
+      aria-label={`${installed ? "Play" : action.storeUrl ? action.label : "Install"} ${shownTitle(game)}`}
       onclick={() => onlaunch(game)}
       >{#if installed}<Play size={17} fill="currentColor" />{:else}<Download
           size={17}
         />{/if}</button
     >
   </div>
-  <button class="game-title" title={game.title} onclick={() => onopen(game)}
-    >{game.title}</button
+  <button class="game-title" title={hoverTitle(game)} onclick={() => onopen(game)}
+    >{shownTitle(game)}</button
   >
   <div class="game-caption">
     <span class="source-dot" data-source={copy?.source}></span><span

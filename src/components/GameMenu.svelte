@@ -16,6 +16,7 @@
     Trash2,
     Heart,
     EyeOff,
+    FileText,
     ListPlus,
   } from "@lucide/svelte";
   import type { GameCollection } from "../lib/types";
@@ -32,6 +33,10 @@
     onartwork,
     onuninstall,
     uninstallUnavailable = "",
+    onremove,
+    removeLabel = "Remove from Library",
+    onfilename,
+    filenameLabel = "Use File Name",
     anchor,
     artworkOnly,
     onresetartwork,
@@ -59,6 +64,10 @@
     onartwork?: () => void;
     onuninstall?: () => void;
     uninstallUnavailable?: string;
+    onremove?: () => void;
+    removeLabel?: string;
+    onfilename?: () => void;
+    filenameLabel?: string;
     anchor?: { x: number; y: number; target?: HTMLElement };
     artworkOnly?: "cover" | "hero";
     onresetartwork?: () => void;
@@ -357,7 +366,14 @@
             onemulation?.();
           }}><Gamepad2 size={16} />Emulator Setup</button
         >{/if}
-      {#if onuninstall}<button
+      {#if onremove}<button
+          role="menuitem"
+          title="Takes it out of the launcher. Game files are kept."
+          onclick={() => {
+            dismiss();
+            onremove?.();
+          }}><Trash2 size={16} />{removeLabel}</button
+        >{:else if onuninstall}<button
           role="menuitem"
           disabled={!!uninstallUnavailable}
           title={uninstallUnavailable || "Uninstall the selected version"}
@@ -367,6 +383,20 @@
           }}><Trash2 size={16} />Uninstall…</button
         >{/if}
     {/if}
+    {#if batchCount > 1 && onremove}<button
+        role="menuitem"
+        onclick={() => {
+          dismiss();
+          onremove?.();
+        }}><Trash2 size={16} />{removeLabel}</button
+      >{/if}
+    {#if onfilename}<button
+        role="menuitem"
+        onclick={() => {
+          dismiss();
+          onfilename?.();
+        }}><FileText size={16} />{filenameLabel}</button
+      >{/if}
     {#if onbanish}<button
         role="menuitem"
         class="banish-action"

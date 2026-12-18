@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownTitle } from "../../lib/names";
   import {
     Play,
     Download,
@@ -85,7 +86,7 @@
     <div class="poster"><Cover {game} /></div>
     <div class="identity">
       <p class="eyebrow">{game.genres.slice(0, 3).join(" · ") || "Game"}</p>
-      <h1>{game.title}</h1>
+      <h1>{shownTitle(game)}</h1>
       <p class="facts">
         <span>{game.developer ?? "Unknown developer"}</span>
         <span>{game.year || game.releasedAt !== undefined ? releaseLabel(game) : "Release date unknown"}</span>

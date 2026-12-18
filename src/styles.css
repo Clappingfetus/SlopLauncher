@@ -3248,3 +3248,7 @@ dialog.grouping-dialog { width: 980px; max-width: calc(100vw - 40px); }
   .settings-content{grid-template-columns:minmax(0,1fr)}
   .settings-rail{display:none}
 }
+.detail-identity > p.detail-file {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
