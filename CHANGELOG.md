@@ -16,6 +16,7 @@
 - The Emulated section starts with your recently played games, for all systems or the one you chose.
 - An emulated game's menu has Continue, which loads its latest save state, and Play with, which tries another core or emulator.
 - Your RetroArch screenshots appear on the game's page.
+- Find game details on an emulated game can search by its title or by its file name.
 - Game pages show more review scores: IGDB critics and players, magazine and site scores from Wikipedia, and ScreenScraper's community score. Games from consoles before the Xbox 360 generation show these in place of PC store ratings.
 - Choose a screen look (CRT, handheld LCD, sharp pixels) for a system or a single game. Looks use RetroArch's own shaders.
 - An emulated game's page lists what its file name says: region, language, translation credits and more.

@@ -2,8 +2,10 @@
   import { Search, Check, LoaderCircle } from "@lucide/svelte";
   import { consoleName, type ConsoleId } from "../lib/emulation";
   import * as api from "../lib/backend";
+  import { searchName } from "../lib/names";
   let {
     title,
+    file,
     platform,
     currentId,
     configured,
@@ -12,6 +14,8 @@
     onedit,
   }: {
     title: string;
+    /** The game file, offered as another thing to search for. */
+    file?: string;
     platform: ConsoleId;
     currentId?: number;
     configured: boolean;
@@ -28,6 +32,13 @@
     searched = $state(false),
     busy = $state(false),
     error = $state("");
+  let fileQuery = $derived(file ? searchName(file) : "");
+  function fill(value: string) {
+    query = value;
+    results = [];
+    searched = false;
+    error = "";
+  }
   async function search() {
     if (busy || !query.trim()) return;
     busy = true;
@@ -69,6 +80,16 @@
         >
       </div></label
     >
+    {#if file}<p class="field-hint">
+        Search for
+        <button type="button" class="text-button" disabled={busy} onclick={() => fill(title)}
+          >the title</button
+        >
+        or
+        <button type="button" class="text-button" title={file} disabled={busy} onclick={() => fill(fileQuery)}
+          >the file name</button
+        >
+      </p>{/if}
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}
     {#if results.length}
       <div class="metadata-results">

@@ -7,6 +7,18 @@ export function romFile(game: Game): string | undefined {
     game.copies.find((c) => c.emulation);
   return copy?.emulation?.gamePath.split(/[\\/]/).pop() || undefined;
 }
+/** A ROM file name as a search phrase: without its extension and dump tags. */
+export function searchName(file: string): string {
+  const stem = file.replace(/\.[^.]+$/, "");
+  const name = stem
+    .replace(/\([^()]*\)|\[[^[\]]*\]/g, " ")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    // "Legend of Zelda, The - A Link to the Past" reads better with the article first.
+    .replace(/^([^-]+?), (The|A|An)\b/i, "$2 $1");
+  return name || stem;
+}
 /** The name the launcher shows. The stored title stays as the identity for lookups. */
 export function shownTitle(game: Game): string {
   const file = game.preferFileName ? romFile(game) : undefined;

@@ -6229,6 +6229,7 @@
           {#if consoleGame}
             {#key selected?.id}<ConsoleMatch
                 title={selected?.title ?? ""}
+                file={selected ? romFile(selected) : undefined}
                 platform={consoleGame.platform}
                 currentId={selected?.providerIds?.igdb}
                 configured={providers.igdbConfigured}

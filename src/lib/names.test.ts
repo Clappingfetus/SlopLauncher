@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emulatedOnly, hoverTitle, romFile, shownTitle } from "./names";
+import { emulatedOnly, hoverTitle, romFile, shownTitle, searchName } from "./names";
 import { sortGames } from "./library";
 import { searchIndex } from "./search-index";
 import { quickMatches } from "./quick";
@@ -40,4 +40,11 @@ describe("emulated game names", () => {
     expect(emulatedOnly(sf)).toBe(true);
     expect(emulatedOnly({ ...sf, copies: [...sf.copies, { source: "steam" } as never] })).toBe(false);
   });
+});
+
+it("turns a ROM file name into a search phrase", () => {
+  expect(searchName("Sweet Home (Japan) [T-En by TheSiege v2.0] [n].sfc")).toBe("Sweet Home");
+  expect(searchName("Legend of Zelda, The - A Link to the Past (USA).sfc")).toBe("The Legend of Zelda - A Link to the Past");
+  expect(searchName("Super_Metroid.smc")).toBe("Super Metroid");
+  expect(searchName("[BIOS].bin")).toBe("[BIOS]");
 });
