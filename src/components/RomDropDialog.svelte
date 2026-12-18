@@ -34,6 +34,16 @@
       include: !i.inLibrary,
     })),
   );
+  /** Arcade zips are named by set code, so swap in the real title once that system is chosen. */
+  function retitle(r: Row) {
+    if (!r.arcadeTitle) return;
+    const arcade = r.platform === "arcade" || r.platform === "neogeo";
+    const original = items.find((i) => i.path === r.path)!.title;
+    if (arcade && r.title === original) r.title = r.arcadeTitle;
+    else if (!arcade && r.title === r.arcadeTitle) r.title = original;
+  }
+  // svelte-ignore state_referenced_locally
+  rows.forEach(retitle);
   let busy = $state(false),
     error = $state(""),
     done = $state("");
@@ -91,7 +101,7 @@
           <input class="title" aria-label="Game title" bind:value={r.title} disabled={r.inLibrary} />
           <small>{r.inLibrary ? "Already in your library" : r.path}</small>
         </div>
-        <select aria-label={`System for ${r.title}`} bind:value={r.platform} disabled={r.inLibrary}>
+        <select aria-label={`System for ${r.title}`} bind:value={r.platform} onchange={() => retitle(r)} disabled={r.inLibrary}>
           <option value="">Choose a system…</option>
           {#each groups as g}<optgroup label={g.maker}
               >{#each g.items as c}<option value={c.id}>{c.name}</option>{/each}</optgroup

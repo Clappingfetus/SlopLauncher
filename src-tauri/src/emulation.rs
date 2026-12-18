@@ -10,6 +10,7 @@ use tauri::State;
 
 pub mod achievements;
 pub mod retroarch;
+pub mod arcade;
 pub mod roms;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

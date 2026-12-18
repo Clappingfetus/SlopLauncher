@@ -1,6 +1,6 @@
 //! ROM folder scanning: lists only the game files an emulator accepts, then
 //! imports the ones the person picks. Nothing is read beyond file names.
-use super::{copy_for, extensions, profile, settings, Profile};
+use super::{arcade, copy_for, extensions, profile, settings, Profile};
 use crate::{AppState, Game};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -70,6 +70,9 @@ pub struct RomFile {
     pub title: String,
     pub size: Option<u64>,
     pub in_library: bool,
+    /// Region or revision of an arcade set, to tell same-named sets apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
     /// Every disc of a multi-disc game in play order. Empty for single files.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub discs: Vec<String>,
@@ -219,6 +222,9 @@ fn walk(
         if x == "cue" && covered.contains(&f) {
             continue;
         }
+        if arcade::is_part_of_set(platform, &f) {
+            continue;
+        }
         out.push(f);
     }
 }
@@ -308,7 +314,7 @@ fn group_discs(items: Vec<RomFile>) -> Vec<RomFile> {
         let title = clean_title(&split_disc(&stem).map(|(r, _)| r).unwrap_or(stem));
         let discs: Vec<String> = parts.iter().map(|(_, i)| i.path.clone()).collect();
         let size = parts.iter().map(|(_, i)| i.size).try_fold(0u64, |a, s| s.map(|s| a + s));
-        out.push(RomFile { path: discs[0].clone(), title, size, in_library: parts[0].1.in_library, discs });
+        out.push(RomFile { path: discs[0].clone(), title, size, in_library: parts[0].1.in_library, variant: None, discs });
     }
     out
 }
@@ -318,20 +324,29 @@ pub fn scan(folder: &Path, platform: &str, p: &Profile, known: &HashSet<String>)
     walk(platform, folder, 0, &allow, &mut seen, &mut found, &mut truncated);
     let mut items: Vec<RomFile> = found
         .into_iter()
-        .map(|f| {
+        .filter_map(|f| {
+            let set = arcade::for_file(platform, &f);
+            if set == Some(arcade::Set::Support) {
+                return None;
+            }
             let stem = if f.is_dir() {
                 f.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
             } else {
                 f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
             };
             let shown = super::regular_path(&f);
-            RomFile {
+            let (title, variant) = match set {
+                Some(arcade::Set::Game { title, variant }) => (title, variant),
+                _ => (clean_title(&stem), None),
+            };
+            Some(RomFile {
                 in_library: known.contains(&shown.to_ascii_lowercase()),
                 size: std::fs::metadata(&f).ok().filter(|m| m.is_file()).map(|m| m.len()),
-                title: clean_title(&stem),
+                title,
+                variant,
                 path: shown,
                 discs: vec![],
-            }
+            })
         })
         .collect();
     if allow.iter().any(|e| e == "m3u") {
@@ -429,6 +444,9 @@ pub struct Dropped {
     pub title: String,
     /// Systems whose emulators accept this file type, best guesses first.
     pub platforms: Vec<String>,
+    /// The name to use instead if the person picks an arcade system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arcade_title: Option<String>,
     pub in_library: bool,
 }
 const SYSTEM_IDS: &[&str] = &["ps1", "ps2", "ps3", "ps4", "switch", "gamecube", "wiiu"];
@@ -466,7 +484,8 @@ pub async fn inspect_dropped(paths: Vec<String>, state: State<'_, AppState>) -> 
             continue;
         };
         let in_library = known.contains(&raw.to_ascii_lowercase());
-        out.push(Dropped { path: raw, title, platforms, in_library });
+        let arcade_title = arcade::arcade_title(raw.clone(), "arcade".into());
+        out.push(Dropped { path: raw, title, platforms, arcade_title, in_library });
     }
     Ok(out)
 }
@@ -611,6 +630,21 @@ mod tests {
         let s = scan(&r, "snes", &profile("custom", "snes", &["abc"]), &known);
         assert_eq!(s.items.len(), 1);
         assert!(s.items[0].in_library);
+        let _ = std::fs::remove_dir_all(r);
+    }
+    #[test]
+    fn arcade_sets_get_titles_and_lose_bios_and_disc_parts() {
+        let r = tree();
+        for f in ["sf2.zip", "sf2ce.zip", "neogeo.zip", "qsound.zip", "kinst.zip", "kinst/kinst.chd", "my hack (v2).zip"] {
+            touch(&r, f, "x");
+        }
+        let s = scan(&r, "arcade", &profile("retroarch", "arcade", &[]), &HashSet::new());
+        let titles: Vec<_> = s.items.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(titles.len(), 4, "{titles:?}");
+        assert!(titles.contains(&"Street Fighter II: The World Warrior"), "{titles:?}");
+        assert!(titles.contains(&"Killer Instinct"), "{titles:?}");
+        assert!(titles.contains(&"my hack"), "{titles:?}");
+        assert!(s.items.iter().any(|i| i.variant.as_deref() == Some("World 910522")));
         let _ = std::fs::remove_dir_all(r);
     }
     #[test]

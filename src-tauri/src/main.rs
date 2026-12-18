@@ -1324,6 +1324,7 @@ fn main() {
             emulation::roms::scan_rom_folder,
             emulation::roms::add_emulated_batch,
             emulation::roms::inspect_dropped,
+            emulation::arcade::arcade_title,
             emulation::achievements::enable_emulator_achievements,
             emulation::retroarch::scan_retroarch_cores,
             emulation::retroarch::detect_retroarch,

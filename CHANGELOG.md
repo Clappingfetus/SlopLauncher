@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MAME and FinalBurn Neo arcade zips such as sf2.zip now import under their real titles, using name lists built into the app. BIOS and device files are left out of arcade and Neo Geo scans.
 - The app stays responsive while it looks up artwork and game details, especially with large libraries. Results now appear together every couple of seconds (the open game page still updates at once), and much less of the library is recalculated each time.
 - Dropping ROMs on the window and importing them no longer freezes it.
 

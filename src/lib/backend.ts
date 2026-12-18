@@ -60,6 +60,8 @@ export async function chooseEmulatedFile(
   return desktop ? invoke("choose_emulated_file", { platform, extensions }) : null;
 }
 export interface RomFile {
+  /** Region or revision of an arcade set. */
+  variant?: string;
   path: string;
   title: string;
   size?: number;
@@ -75,7 +77,12 @@ export interface DroppedRom {
   path: string;
   title: string;
   platforms: ConsoleId[];
+  /** Proper title if this zip is an arcade set and an arcade system is chosen. */
+  arcadeTitle?: string;
   inLibrary: boolean;
+}
+export async function arcadeTitle(path: string, platform: ConsoleId): Promise<string | null> {
+  return desktop ? invoke("arcade_title", { path, platform }) : null;
 }
 export async function inspectDropped(paths: string[]): Promise<DroppedRom[]> {
   if (!desktop) throw new Error("Drop ROMs in the desktop app.");

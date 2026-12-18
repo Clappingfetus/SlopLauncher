@@ -59,12 +59,17 @@
         : api.chooseEmulatedFile(requestedPlatform, chosenProfile?.extensions));
       if (result && isCurrentPicker()) {
         gamePath = result;
-        if (!title && !folder && !/eboot\./i.test(result))
-          title =
+        if (!title && !folder && !/eboot\./i.test(result)) {
+          const name =
             result
               .split(/[\\/]/)
               .at(-1)
               ?.replace(/\.[^.]+$/, "") ?? "";
+          title = name;
+          const known = await api.arcadeTitle(result, requestedPlatform).catch(() => null);
+          // Keep anything typed, or a file chosen, while the lookup ran.
+          if (known && title === name && gamePath === result) title = known;
+        }
       }
     } catch (e) {
       if (isCurrentPicker()) error = String(e);

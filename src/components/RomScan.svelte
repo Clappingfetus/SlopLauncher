@@ -27,6 +27,7 @@
     path: string;
     discs?: string[];
     title: string;
+    variant?: string;
     size?: number;
     inLibrary: boolean;
     pick: boolean;
@@ -237,7 +238,7 @@
                 <li class:done={x.inLibrary} title={hover(x)}>
                   <label
                     ><input type="checkbox" bind:checked={x.pick} disabled={x.inLibrary} />
-                    <span class="gt">{x.title}</span>
+                    <span class="gt">{x.title}{#if x.variant}<small> {x.variant}</small>{/if}</span>
                     <small>{x.inLibrary ? "In library" : x.discs?.length ? `${x.discs.length} discs · ${size(x.size)}` : size(x.size)}</small></label
                   >
                 </li>
