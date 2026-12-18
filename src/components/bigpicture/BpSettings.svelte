@@ -130,7 +130,7 @@
     <div class="options">
       <button data-item data-key="rescan" onclick={onscan}>Scan for games</button>
       <button data-item data-key="add" onclick={() => ondesktop("add")}>Add a game…</button>
-      <button data-item data-key="sources" onclick={() => ondesktop("sources")}>Sources and accounts…</button>
+      <button data-item data-key="sources" onclick={() => ondesktop("sources")}>Manage sources…</button>
       <button data-item data-key="all-settings" onclick={() => ondesktop("settings")}>All settings…</button>
     </div>
   </div>

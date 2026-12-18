@@ -69,7 +69,7 @@
   </div>
   <p class="intro">
     Choose what you use. Skip any step; saved connections stay connected. You
-    can return from Settings or Sources anytime.
+    can return from Settings or Manage sources anytime.
   </p>
   {#if index === -1}
     <h2>Choose your connections</h2>
@@ -154,7 +154,7 @@
         </li>{/each}
     </ul>
     <p class="intro">
-      Use Sources → Scan installed games to find local installations. Add game
+      Use Manage sources → Scan installed games to find local installations. Add game
       lets you add manual or emulated games. No account is needed for manual
       games. HowLongToBeat and PCGamingWiki links appear in game details without
       separate logins.

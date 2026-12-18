@@ -298,7 +298,6 @@
       </div>
     {/if}
   </div>
-  <div class="page-eyebrow">DISCOVER</div>
   <h1 id="store-title">Store</h1>
   <div class="store-searchrow">
     <div class="store-search">

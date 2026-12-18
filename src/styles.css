@@ -172,7 +172,7 @@ a {
 }
 .collection-nav-empty {
   padding: 5px 12px;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12px;
 }
 .collection-edit-button {
@@ -402,16 +402,16 @@ nav button.nav-active,
   margin-right: 3px;
 }
 .nav-count {
-  font-size: 11px;
-  color: var(--faint);
+  font-size: 12px;
+  color: var(--muted);
   margin-left: auto;
 }
 .nav-heading {
   margin: 36px 12px 14px;
-  color: var(--faint);
-  font-size: 11px;
+  color: var(--muted);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 1.4px;
+  letter-spacing: 1.2px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -660,8 +660,8 @@ h1 {
   background: color-mix(in srgb, var(--danger) 16%, transparent);
 }
 .library-subtitle {
-  font-size: 12px;
-  color: var(--faint);
+  font-size: 13px;
+  color: var(--muted);
   margin-top: 12px;
 }
 .library-search {
@@ -760,8 +760,8 @@ textarea::placeholder {
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: 11px;
-  color: var(--faint);
+  font-size: 12px;
+  color: var(--muted);
 }
 .sort-control select {
   -webkit-appearance: none;
@@ -1112,16 +1112,16 @@ textarea::placeholder {
 }
 .card-play {
   position: absolute;
-  right: 11px;
-  bottom: 11px;
-  width: 37px;
-  height: 37px;
+  right: 9px;
+  top: 44px;
+  width: 31px;
+  height: 31px;
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: 0 3px 15px #0005;
   opacity: 0;
-  transform: translateY(5px);
+  transform: translateY(-5px);
   transition:
     opacity 0.15s,
     transform 0.15s;
@@ -1154,8 +1154,8 @@ textarea::placeholder {
   display: flex;
   gap: 5px;
   align-items: center;
-  font-size: 11px;
-  color: var(--faint);
+  font-size: 12px;
+  color: var(--muted);
   margin-top: 6px;
   min-height: 13px;
   white-space: nowrap;
@@ -1170,7 +1170,7 @@ textarea::placeholder {
 .game-caption .installed-indicator {
   margin-left: auto;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 .installed-indicator::before {
   content: "";
@@ -1209,8 +1209,8 @@ textarea::placeholder {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  color: var(--faint);
+  font-size: 12px;
+  color: var(--muted);
   border-top: 1px solid var(--line);
   margin-top: 10px;
 }
@@ -1495,7 +1495,7 @@ textarea::placeholder {
   background: var(--surface);
   overflow: hidden;
 }
-.detail-hero > img {
+.detail-hero img {
   height: 100%;
   width: 100%;
   object-fit: cover;
@@ -1666,9 +1666,8 @@ textarea::placeholder {
   padding: 11px 20px;
 }
 .launch-via {
-  font-size: 11px;
-  color: var(--faint);
-  margin-right: auto;
+  font-size: 12px;
+  color: var(--muted);
 }
 .favorite-detail {
   font-size: 11px;
@@ -1680,25 +1679,6 @@ textarea::placeholder {
 }
 .detail-more {
   margin-left: auto;
-}
-.detail-tabs {
-  margin-top: 33px;
-  border-bottom: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  gap: 25px;
-  font-size: 12px;
-}
-.detail-tabs > span {
-  display: inline-block;
-  padding: 16px 1px;
-  color: var(--text);
-  border-bottom: 2px solid var(--accent);
-}
-.detail-tabs > button {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--faint);
 }
 .details-columns {
   display: grid;
@@ -2316,7 +2296,7 @@ form label > .optional {
     display: none;
   }
   .library-footer {
-    font-size: 10px;
+    font-size: 11px;
   }
   .library-footer > span:first-child {
     max-width: 65%;
@@ -2922,17 +2902,9 @@ dialog.artwork-dialog[open] {
 }
 .compact-library .game-caption {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 11px;
   gap: 4px;
   overflow: hidden;
-}
-.compact-library .game-caption .installed-indicator {
-  font-size: 0;
-}
-.compact-library .game-caption .installed-indicator::before {
-  width: 5px;
-  height: 5px;
-  margin: 0 2px 1px;
 }
 .compact-library .card-hide {
   left: 6px;
@@ -2941,6 +2913,13 @@ dialog.artwork-dialog[open] {
 .compact-library .card-favorite {
   right: 6px;
   top: 6px;
+}
+.compact-library .card-play {
+  right: 6px;
+  top: 40px;
+}
+.compact-library .card-select:not(.visible) {
+  top: 40px;
 }
 @media (max-width: 760px) {
   .compact-library .library-heading {
@@ -3111,7 +3090,7 @@ dialog.banished-dialog{max-width:850px;width:calc(100vw - 48px)}
 .bulk-selection-outside {
   color: var(--muted);
 }
-.card-select:not(.visible){top:auto;bottom:9px;pointer-events:none;}
+.card-select:not(.visible){top:44px;pointer-events:none;}
 .game-card:hover .card-select,.card-select:focus-visible,.card-select.visible{pointer-events:auto;}
 /* Smart Collections is a dedicated workflow; keep its action next to Filters. */
 .filter-pills .smart-collections-link { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); border: 1px solid var(--line); border-radius: 6px; background: transparent; white-space: nowrap; }

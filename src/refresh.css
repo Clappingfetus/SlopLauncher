@@ -92,24 +92,10 @@
   border-color: var(--edge);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-:root .cover-wrap::before {
-  content: "";
-  position: absolute;
-  inset: 45% 0 0;
-  z-index: 1;
-  background: linear-gradient(transparent, #000a);
-  opacity: 0;
-  transition: opacity 0.18s;
-  pointer-events: none;
-}
 :root .cover-wrap:hover,
 :root .cover-wrap:focus-within {
   transform: translateY(-3px);
   box-shadow: var(--lift), 0 0 18px var(--tint);
-}
-:root .cover-wrap:hover::before,
-:root .cover-wrap:focus-within::before {
-  opacity: 1;
 }
 :root .cover-wrap:hover::after {
   border-color: var(--accent);
@@ -259,7 +245,7 @@
   border-radius: 14px;
   box-shadow: 0 30px 100px #0009, 0 0 0 1px var(--glow);
 }
-:root .detail-hero > img {
+:root .detail-hero img {
   opacity: 0.92;
 }
 :root .hero-shade {
@@ -278,7 +264,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root .cover-wrap,
-  :root .cover-wrap::before,
   :root .cover-wrap img,
   :root .card-play,
   :root:not(.motion) .cover-button::after {
@@ -400,12 +385,6 @@
 :root .detail-hero {
   height: clamp(170px, 26vh, 250px);
 }
-:root .detail-tabs {
-  margin-top: 18px;
-}
-:root .detail-tabs > span {
-  padding-block: 11px;
-}
 :root .details-columns {
   margin-top: 20px;
 }
@@ -484,4 +463,90 @@
   border-radius: 6px;
   background: none;
   cursor: pointer;
+}
+
+/* One search field, in the same place on every page. */
+:root .topbar .global-search {
+  width: clamp(180px, 28vw, 320px);
+  height: 32px;
+  padding-block: 0;
+}
+:root .topbar-actions {
+  margin-left: auto;
+}
+
+/* Toolbar controls share the filter pills' outline. */
+:root .library-toolbar .filter-pills > button,
+:root .library-layout-controls > .text-button,
+:root .library-layout-controls > .sort-control {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  min-height: 30px;
+  padding: 0 11px;
+}
+:root .workspace .library-toolbar .sort-control select {
+  min-height: 28px;
+}
+:root .library-layout-controls > .text-button[aria-pressed="true"] {
+  background: var(--tint);
+}
+
+/* External links sit apart from Play and Favorite, and stay quiet. */
+:root .detail-actions .detail-resource-actions {
+  margin-left: auto;
+}
+:root .detail-actions .game-link-button {
+  border-color: transparent;
+  min-height: 30px;
+  padding: 6px 7px;
+}
+:root .detail-actions .game-link-button:hover {
+  border-color: var(--accent);
+}
+.about-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.about-heading .text-button {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The progress select opens a themed list, like the app's menus. */
+@supports (appearance: base-select) {
+  :root .workspace .status-fact select,
+  :root .workspace .status-fact select::picker(select) {
+    appearance: base-select;
+  }
+  :root .workspace .status-fact select {
+    align-items: center;
+    padding: 0 10px;
+    cursor: pointer;
+  }
+  .status-fact select::picker(select) {
+    position-area: block-end span-inline-end;
+    position-try-order: normal;
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 10px 24px var(--shadow);
+  }
+  .status-fact select option {
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: 5px;
+    color: var(--text);
+  }
+  .status-fact select option:hover,
+  .status-fact select option:focus-visible {
+    background: var(--surface-hover);
+  }
+  .status-fact select option:checked {
+    color: var(--accent);
+    background: var(--tint);
+  }
 }

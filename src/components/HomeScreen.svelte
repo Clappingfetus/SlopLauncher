@@ -7,7 +7,7 @@
     ArrowDown,
     ArrowUpRight,
     ChevronDown,
-    Library,
+    Ellipsis,
   } from "@lucide/svelte";
   import HomeShelf from "./HomeShelf.svelte";
   import {
@@ -25,7 +25,6 @@
     draggable = true,
     onorder,
     onbrowse,
-    onlibrary,
     onretry,
     onopen,
     onfavorite,
@@ -46,7 +45,6 @@
     draggable?: boolean;
     onorder: (ids: string[]) => void;
     onbrowse: (id: string) => void;
-    onlibrary: () => void;
     onretry: () => void;
     onopen: (g: Game) => void;
     onfavorite: (g: Game) => void;
@@ -62,7 +60,8 @@
   let dragging = $state(""),
     over = $state(""),
     after = $state(false),
-    page = $state<HTMLElement>();
+    page = $state<HTMLElement>(),
+    more = $state<HTMLDetailsElement>();
   let count = $derived(
     shelves.find((s) => s.id === "added")?.games.length ?? 0,
   );
@@ -138,8 +137,7 @@
 >
   <div class="home-heading">
     <div>
-      <div class="page-eyebrow">YOUR SPACE</div>
-      <h1>Home <span>{count}</span></h1>
+      <h1>Home</h1>
     </div>
     <div>
       {#if ready && count && !error}
@@ -155,25 +153,38 @@
           </select><ChevronDown size={12} />
         </label>
       {/if}
-      <button
-        class="text-button"
-        aria-disabled={!ready || !count || !orderChanged}
-        onclick={() => {
-          if (!ready || !count || !orderChanged) return;
-          onorder([]);
-          announcement = "Default Home row order restored.";
-        }}
-        >Reset row order</button
-      ><button class="secondary-button" onclick={onlibrary}
-        ><Library size={15} />Open Library</button
-      >
+      <!-- Escape and focus leaving close the menu; summary stays the control. -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <details class="home-more" bind:this={more} onfocusout={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false;
+        }} onkeydown={(event) => {
+          if (event.key !== "Escape" || !more?.open) return;
+          event.preventDefault();
+          event.stopPropagation();
+          more.open = false;
+          more.querySelector("summary")?.focus();
+        }}>
+        <summary class="icon-button" aria-label="More Home options" title="More options"><Ellipsis size={17} /></summary>
+        <div>
+          <button
+            type="button"
+            aria-disabled={!ready || !count || !orderChanged}
+            onclick={() => {
+              if (!ready || !count || !orderChanged) return;
+              onorder([]);
+              announcement = "Default Home row order restored.";
+              if (more) more.open = false;
+            }}>Reset row order</button
+          >
+        </div>
+      </details>
     </div>
   </div>
   <span class="sr-only" role="status">{announcement}</span>
   {#if error}<div class="home-empty">
       <p role="alert">{error}</p>
       <button class="primary-button" onclick={onretry}>Retry opening library</button>
-      <button class="secondary-button" onclick={onsources}>Open Sources</button>
+      <button class="secondary-button" onclick={onsources}>Manage sources</button>
     </div>
   {:else if !ready}<div class="home-empty">Opening your library…</div>
   {:else if !count}<div class="home-empty">
@@ -330,13 +341,6 @@
     align-items: center;
     gap: 12px;
   }
-  .home-heading h1 span {
-    font-size: 11px;
-    color: var(--muted);
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    padding: 2px 6px;
-  }
 
   .home-heading > div:last-child {
     display: flex;
@@ -358,8 +362,45 @@
     right: 9px;
     pointer-events: none;
   }
-  .home-heading .text-button[aria-disabled="true"] {
-    color: var(--faint);
+  .home-more {
+    position: relative;
+  }
+  .home-more summary {
+    list-style: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .home-more summary::-webkit-details-marker {
+    display: none;
+  }
+  .home-more > div {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 20;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 10px 24px var(--shadow);
+  }
+  .home-more > div button {
+    white-space: nowrap;
+    padding: 7px 12px;
+    font-size: 12px;
+    border-radius: 5px;
+  }
+  .home-more > div button:hover {
+    background: var(--surface-hover);
+  }
+  .home-more > div button[aria-disabled="true"] {
+    color: var(--muted);
+    opacity: 0.55;
     cursor: default;
   }
   .home-shelf {
@@ -437,12 +478,12 @@
   }
   .shelf-count {
     flex-shrink: 0;
-    font-size: 10px;
-    color: var(--faint);
+    font-size: 11px;
+    color: var(--muted);
     font-weight: 400;
   }
   .shelf-heading p {
-    font-size: 10px;
+    font-size: 11px;
     color: var(--muted);
     margin: 4px 0 0 23px;
   }

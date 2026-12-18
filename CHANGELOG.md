@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v0.16.0 · December 18, 2026
+
+### Interface
+
+- One search field sits in the top bar of every page. Typing anywhere shows the matches in your library, and Ctrl K still opens the quick launcher.
+- Secondary text is a step larger and lighter.
+- Page titles are no longer repeated above the heading. The path at the top shows only on a game's page.
+- Play and Install badges on covers sit in the top corner with the heart, clear of the title art.
+- Installed is labelled the same way on Home and in the library.
+- A game's page puts Favorite beside Play, groups the external links apart, spells out How long to beat, and drops the single-tab bar.
+- Select games, Group by and Sort by look like buttons, and Your progress opens a themed list.
+- The sidebar's Sources page is now Manage sources. Every source shows a count, Emulated and Manually added have new icons, and the drag hint shows only while a collection is empty.
+- Home moved Reset row order into a menu and dropped the Open Library button and game count.
+
+### Emulation and library
+
 - Emulated games get box art from the free libretro-thumbnails archive, with no account needed. An IGDB cover fills in when the archive has none.
 - Box art that is not portrait is shown whole instead of being cropped.
 - A game without box art shows a blurred screenshot with its title.

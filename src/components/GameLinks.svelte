@@ -46,7 +46,7 @@
         icon: BookOpen,
         url: emulatedOnly(game) ? undefined : links.pcgw,
       },
-      { name: "HowLongToBeat", label: "HLTB", icon: Clock3, url: links.hltb },
+      { name: "HowLongToBeat", label: "How long to beat", icon: Clock3, url: links.hltb },
       {
         name: "Steam Discussions",
         label: "Discussions",

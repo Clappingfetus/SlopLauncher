@@ -31,6 +31,7 @@
     EyeOff,
     Folder,
     Plus,
+    PenLine,
     Search,
     SlidersHorizontal,
     Sparkles,
@@ -2938,6 +2939,15 @@
       searchInput?.select();
     });
   }
+  // Typing in the top bar on any other page moves to the library, keeping the text.
+  function searchFromAnywhere() {
+    if (page === "library" && !selectedId) return;
+    const text = query;
+    navigate("all");
+    installedOnly = false;
+    query = text;
+    void tick().then(() => searchInput?.focus());
+  }
   function keyboard(e: KeyboardEvent) {
     if (e.defaultPrevented || libraryMutation || launching || bigPicture) return;
     if (e.key === "F11") {
@@ -2998,6 +3008,8 @@
     }
     if (
       e.key === "Enter" &&
+      page === "library" &&
+      !selectedId &&
       e.target === searchInput &&
       onlySearchResult &&
       !e.isComposing &&
@@ -3642,7 +3654,7 @@
       go("stats", "Stats", showStats, "playtime hours year review backlog"),
       go("store", "Store", showStore, "shop buy new releases upcoming steam epic gog itch gg deals"),
       go("big", "Big picture mode", () => setBigPicture(true), "full screen controller tv couch"),
-      go("sources", "Sources", showSources, "accounts stores connect sync"),
+      go("sources", "Manage sources", showSources, "accounts stores connect sync"),
       go("settings", "Settings", showSettings, "options preferences theme"),
       go("scan", "Scan for games", () => void scan(), "refresh installed"),
       go("add", "Add game", () => openModal("add"), "manual emulated"),
@@ -4257,9 +4269,11 @@
           onclick={() => editCollection()}><Plus size={14} /></button
         >
       </div>
-      <p class="collection-drag-instruction" role="status">
-        {draggedGame ? "Drop into a collection" : "Drag games here to collect"}
-      </p>
+      {#if collections.some((c) => !c.rule && !folderCounts.get(c.id))}
+        <p class="collection-drag-instruction" role="status">
+          {draggedGame ? "Drop into a collection" : "Drag games here to collect"}
+        </p>
+      {/if}
       <nav
         class="collection-nav"
         class:collection-drag-active={!!draggedGame}
@@ -4299,7 +4313,7 @@
           >{/each}
       </nav>
       <div class="nav-heading">
-        YOUR SOURCES <button aria-label="Manage sources" onclick={showSources}
+        YOUR SOURCES <button aria-label="Add or connect a source" title="Add or connect a source" onclick={showSources}
           ><Plus size={14} /></button
         >
       </div>
@@ -4311,9 +4325,9 @@
               >{#if sourceIcons[source]}<img
                   src={sourceIcons[source]}
                   alt=""
-                />{:else if source === "emulated"}◈{:else}+{/if}</span
+                />{:else}<PenLine size={13} />{/if}</span
             ><span>{sourceNames[source]}</span><span class="nav-count"
-              >{sourceCounts.get(source) || ""}</span
+              >{sourceCounts.get(source) ?? 0}</span
             ></button
           >{/each}
       </nav>
@@ -4331,7 +4345,7 @@
         ><ChartColumn size={17} />Stats</button
       >
       <button class:nav-active={page === "sources"} onclick={showSources}
-        ><Link2 size={17} />Sources</button
+        ><Link2 size={17} />Manage sources</button
       >
       <button
         class:nav-active={page === "settings"}
@@ -4375,23 +4389,8 @@
               ? "Home"
               : "Library"}</button
           >
-        {:else}<span>Your space</span>{/if}<ChevronRight size={13} /><span
-          >{selected
-            ? selected.title
-            : page === "home"
-              ? "Home"
-              : page === "setup"
-                ? "Setup"
-                : page === "settings"
-                  ? "Settings"
-                  : page === "sources"
-                    ? "Sources"
-                    : page === "stats"
-                      ? "Stats"
-                      : page === "store"
-                        ? "Store"
-                        : title}</span
-        >
+          <ChevronRight size={13} /><span>{selected.title}</span>
+        {/if}
       </div>
       {#if webPage}
         {#key webPage}<WebPageBar
@@ -4405,12 +4404,25 @@
           />{/key}
       {/if}
       <div class="topbar-actions">
-        {#if page !== "library" || selected}<button
-            class="icon-button"
-            aria-label="Search your games"
-            title="Search your games (/)"
-            onclick={focusLibrarySearch}><Search size={17} /></button
-          >{/if}
+        <div class="library-search global-search" title="Search your games (/). Ctrl K opens the quick launcher.">
+            <Search size={17} /><input
+              bind:this={searchInput!}
+              bind:value={query}
+              oninput={searchFromAnywhere}
+              placeholder="Search your games"
+              aria-label="Search your games"
+              aria-describedby={onlySearchResult ? "search-open-hint" : undefined}
+            />{#if onlySearchResult && page === "library" && !selectedId}<kbd
+                id="search-open-hint"
+                aria-label="Press Enter to open the only result"
+                title="Open the only result"
+                >Enter</kbd
+              >{/if}{#if query}<button
+                aria-label="Clear search"
+                title="Clear search (Esc)"
+                onclick={clearLibrarySearch}><X size={14} /></button
+              >{:else}<kbd>/</kbd>{/if}
+          </div>
         <button
           class="icon-button"
           aria-label="Big picture mode"
@@ -4452,8 +4464,7 @@
         <div class="sources-content">
           <div class="sources-heading">
             <div>
-              <div class="page-eyebrow">CONNECTIONS</div>
-              <h1>Sources</h1>
+              <h1>Manage sources</h1>
               <p class="page-description">
                 Connect your accounts to bring your games together. Add library
                 folders to find games installed on other drives.
@@ -4546,7 +4557,6 @@
       <main class="settings-page" aria-labelledby="settings-page-title">
         <div class="settings-page-heading">
           <div>
-            <div class="page-eyebrow">PREFERENCES</div>
             <h1 id="settings-page-title">Settings</h1>
           </div>
           <div class="settings-heading-actions">
@@ -4685,7 +4695,7 @@
                   <p>
                     Check connected stores for newly owned games. The schedule
                     survives restarts. Failed syncs wait at least one hour; Sync
-                    in Sources is always available.
+                    in Manage sources is always available.
                   </p>
                 </div>
                 <select
@@ -5003,7 +5013,16 @@
                     : $playStates.get(selected.id) === "launching"
                       ? "Launching…"
                       : action.label}</button
-                >{#if selectedVersionOptions.length > 1}
+                ><button
+                    class="secondary-button favorite-detail"
+                    class:active={selected.favorite}
+                    aria-pressed={selected.favorite}
+                    onclick={() => favorite(selected!)}
+                    ><Heart
+                      size={17}
+                      fill={selected.favorite ? "currentColor" : "none"}
+                    />{selected.favorite ? "Favorited" : "Favorite"}</button
+                  >{#if selectedVersionOptions.length > 1}
                   <label class="version-control">
                     <span>Version</span>
                     <select
@@ -5039,16 +5058,7 @@
                             title: selected!.title,
                           })
                       : undefined}
-                  /><button
-                    class="secondary-button favorite-detail"
-                    class:active={selected.favorite}
-                    aria-pressed={selected.favorite}
-                    onclick={() => favorite(selected!)}
-                    ><Heart
-                      size={17}
-                      fill={selected.favorite ? "currentColor" : "none"}
-                    />{selected.favorite ? "Favorited" : "Favorite"}</button
-                  >
+                  />
                 </div>
                 <GameMenu
                   onremove={!demoMode && emulatedOnly(selected)
@@ -5090,14 +5100,6 @@
               </div>
             </div>
           </div>
-          <div class="detail-tabs">
-            <span class="active">Overview</span><button
-              onclick={() => {
-                metadataId = String(selected?.metadataId ?? "");
-                openModal("metadata");
-              }}>Edit details <ArrowUpRight size={13} /></button
-            >
-          </div>
           <div class="details-columns">
             <div class="details-main">
               {#if api.desktop && !demoMode && copy?.emulation}<EmulationDetails
@@ -5111,7 +5113,16 @@
                   onplay={(slot) => launch(selected!, slot)}
                 />{/if}
               <section class="about-section">
-                <h2>About the game</h2>
+                <div class="about-heading">
+                  <h2>About the game</h2>
+                  <button
+                    class="text-button"
+                    onclick={() => {
+                      metadataId = String(selected?.metadataId ?? "");
+                      openModal("metadata");
+                    }}>Edit details <ArrowUpRight size={13} /></button
+                  >
+                </div>
                 <p>
                   {selected.description ??
                     "Find this game in the catalog to add a description, artwork, and screenshots."}
@@ -5333,7 +5344,6 @@
         <div class="library-viewport" bind:clientWidth={homeLibraryWidth}></div>
       </div>
       <HomeScreen
-        onlibrary={() => navigate("all")}
         onretry={() => void loadLibrary()}
         shelves={homeShelves}
         orderChanged={homeOrderChanged}
@@ -5374,15 +5384,6 @@
       >
         <div class="library-heading">
           <div>
-            <div class="page-eyebrow">
-              {homeShelfFilter
-                ? "FROM HOME"
-                : isCollectionFilter(filter)
-                  ? "COLLECTION"
-                  : ["all", "favorites", "recent", "hidden"].includes(filter)
-                    ? "YOUR LIBRARY"
-                    : "SOURCE"}
-            </div>
             <h1 bind:this={libraryTitle!} tabindex="-1">
               <span class="heading-title" {title}>{title}</span><span
                 class="heading-count">{filtered.length}</span
@@ -5415,24 +5416,6 @@
                 ><Settings2 size={14} />Edit collection</button
               >{/if}
             </div>
-          </div>
-          <div class="library-search">
-            <Search size={17} /><input
-              bind:this={searchInput!}
-              bind:value={query}
-              placeholder="Search your games"
-              aria-label="Search your games"
-              aria-describedby={onlySearchResult ? "search-open-hint" : undefined}
-            />{#if onlySearchResult}<kbd
-                id="search-open-hint"
-                aria-label="Press Enter to open the only result"
-                title="Open the only result"
-                >Enter</kbd
-              >{/if}{#if query}<button
-                aria-label="Clear search"
-                title="Clear search (Esc)"
-                onclick={clearLibrarySearch}><X size={14} /></button
-              >{:else}<kbd>/</kbd>{/if}
           </div>
         </div>
         <div class="library-toolbar">
@@ -5816,7 +5799,7 @@
                 >{/if}
               {#if (sources as readonly string[]).includes(filter) && !(sourceCounts as { has(key: string): boolean }).has(filter) && !["manual", "emulated"].includes(filter)}<button
                   class="primary-button"
-                  onclick={showSources}>Connect in Sources</button
+                  onclick={showSources}>Connect in Manage sources</button
                 >{/if}
               {#if games.length && hasViewFilters}<button
                   class="secondary-button"
@@ -5894,9 +5877,7 @@
             {/if}
           </span><span
             >{filtered.length}
-            {filtered.length === 1 ? "game" : "games"}<span class="footer-dot"
-              >·</span
-            >{demoMode ? "Preview" : api.desktop ? "Desktop" : "Browser"}</span
+            {filtered.length === 1 ? "game" : "games"}</span
           >
         </footer>
       </main>

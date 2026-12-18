@@ -65,7 +65,7 @@ Connect accounts for owned libraries, scan supported local installations, or add
 
 Home opens by default with horizontally scrolling shelves for activity, recent games, release dates, HLTB Main + Extras times, and each collection. Drag shelf titles to save a custom order. On a fresh desktop launch, Home prepares cached artwork behind the animated SlopLauncher mark, with a progress display that follows real loading.
 
-Library filters include sources and tags. Select multiple games with the selection controls, Ctrl-click, or Shift-click to update favorites, hidden status, collections, or banish them together. Banished games stay blocked from imports and scans. Restore them from **Settings → Banished games** to fetch fresh metadata and artwork. Installed game files and personal notes are kept.
+The search field in the top bar works from every page, and Ctrl K opens the quick launcher. Library filters include sources and tags. Select multiple games with the selection controls, Ctrl-click, or Shift-click to update favorites, hidden status, collections, or banish them together. Banished games stay blocked from imports and scans. Restore them from **Settings → Banished games** to fetch fresh metadata and artwork. Installed game files and personal notes are kept.
 
 External data is cached and refreshed through a bounded background queue. New games and identity changes are handled dynamically, and failed providers leave the library usable. Data coverage and matching quality vary by service.
 
@@ -109,7 +109,7 @@ Create an optimized executable:
 npm run desktop:build
 ```
 
-The executable is written to `src-tauri/target/release/sloplauncher.exe`. On first launch, open **Sources** or the optional **Setup wizard**, connect only the services you want, then configure metadata providers in **Settings**. [Read the setup guide →](docs/GETTING-STARTED.md)
+The executable is written to `src-tauri/target/release/sloplauncher.exe`. On first launch, open **Manage sources** or the optional **Setup wizard**, connect only the services you want, then configure metadata providers in **Settings**. [Read the setup guide →](docs/GETTING-STARTED.md)
 
 <details>
 <summary><strong>Development commands</strong></summary>

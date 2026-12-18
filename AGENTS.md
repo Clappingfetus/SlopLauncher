@@ -5,5 +5,5 @@
 - Discard asynchronous results when the game is removed or its identity changes. Preserve personal notes, favorites, progress, launch settings, and locked metadata.
 - Test late additions and identity changes, not only games present at startup. External failures must leave the library usable.
 - HowLongToBeat and PCGamingWiki resources belong inside game details pages.
-- Game resource links belong in the details action bar immediately before Favorite, without duplicate sidebar links. Steam community/store links require a Steam copy. Nexus links require a current verified catalog entry with published mods; never guess a game slug.
+- Game resource links belong in the details action bar, grouped apart from Play and Favorite, without duplicate sidebar links. Steam community/store links require a Steam copy. Nexus links require a current verified catalog entry with published mods; never guess a game slug.
 - Store API credentials only through the native protected credential boundary. Never put keys or client secrets in frontend persistence, logs, fixtures, or Git.

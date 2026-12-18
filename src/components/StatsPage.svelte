@@ -70,7 +70,6 @@
 <main class="stats-page" class:big aria-label="Stats">
   <div class="wrap">
     {#if !big}
-      <div class="page-eyebrow">YOUR PLAY</div>
       <h1>Stats</h1>
     {/if}
 

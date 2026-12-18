@@ -99,12 +99,12 @@
           <p>Steam snapshot: {date(summary.steam.checkedAt)}</p>
         {/if}
         {#if steamConnection === "reconnect"}
-          <p>Reconnect Steam in Sources to refresh play history.</p>
+          <p>Reconnect Steam in Manage sources to refresh play history.</p>
         {:else if !summary?.steam}
           <p>
             {steamConnection === "connected"
               ? "No Steam play history imported for this game. Check your Steam game details visibility if you expect activity here."
-              : "Connect Steam in Sources to import play history."}
+              : "Connect Steam in Manage sources to import play history."}
           </p>
         {/if}
       </div>{/if}
