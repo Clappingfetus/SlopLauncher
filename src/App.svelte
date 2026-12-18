@@ -4109,7 +4109,12 @@
   });
 </script>
 
-{#snippet emulatedExtras()}
+{#snippet emulatedExtras(
+  cardWidth: number = Math.round(
+    settings.coverSize * (settings.comfortableLibrary ? 1 : 0.75),
+  ),
+  gap: number = settings.comfortableLibrary ? 24 : 16,
+)}
   {#if systemFilter}<SystemHeader
       system={systemFilter}
       games={presentedGames}
@@ -4120,6 +4125,8 @@
     />{/if}
   {#if emulatedSystems.length && !searchActive}<RecentlyPlayed
       games={emulatedRecent}
+      {cardWidth}
+      {gap}
       busy={!!busy}
       onopen={openGame}
       onplay={(game) => launch(game)}

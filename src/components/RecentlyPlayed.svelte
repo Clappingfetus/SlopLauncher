@@ -6,12 +6,17 @@
 
   let {
     games,
+    cardWidth,
+    gap,
     busy,
     onopen,
     onplay,
     oncontext,
   }: {
     games: Game[];
+    /** The library's card width and spacing, so both sections line up. */
+    cardWidth: number;
+    gap: number;
     busy: boolean;
     onopen: (game: Game) => void;
     onplay: (game: Game) => void;
@@ -19,7 +24,12 @@
   } = $props();
 </script>
 
-<section class="recently-played" aria-label="Recently played">
+<section
+  class="recently-played"
+  aria-label="Recently played"
+  style:--card={`${cardWidth}px`}
+  style:--gap={`${gap}px`}
+>
   <h2>Recently played</h2>
   {#if games.length}<div>
       {#each games as game (game.id)}<article
@@ -45,6 +55,8 @@
 <style>
   .recently-played {
     margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
   }
   h2 {
     margin: 0 0 8px;
@@ -57,19 +69,19 @@
   }
   div {
     display: flex;
-    gap: 10px;
+    gap: var(--gap);
     overflow-x: auto;
     padding-bottom: 4px;
   }
   article {
     position: relative;
     flex: none;
-    width: 92px;
+    width: var(--card);
   }
   .art {
     display: block;
-    width: 92px;
-    height: 128px;
+    width: 100%;
+    aspect-ratio: 2/3;
     padding: 0;
     overflow: hidden;
     border: 1px solid var(--line);
@@ -77,9 +89,6 @@
   }
   .art:hover {
     border-color: var(--accent);
-  }
-  .art :global(*) {
-    font-size: 10px !important;
   }
   .art > :global(*) {
     width: 100%;
@@ -94,12 +103,13 @@
   }
   .resume {
     position: absolute;
-    right: 5px;
-    top: 98px;
+    right: 8px;
+    /* Just inside the bottom edge of the 2:3 art. */
+    top: calc(var(--card) * 1.5 - 40px);
     display: grid;
     place-items: center;
-    width: 25px;
-    height: 25px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border-radius: 50%;
     background: var(--accent);
@@ -112,9 +122,10 @@
   }
   span {
     display: block;
-    margin-top: 5px;
+    margin-top: 7px;
     overflow: hidden;
-    font-size: 11px;
+    font-size: 12px;
+    font-weight: 600;
     white-space: nowrap;
     text-overflow: ellipsis;
   }

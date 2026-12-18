@@ -45,8 +45,8 @@
     selectionMode?: boolean;
     selectedIds?: Set<string>;
     onselect?: (game: Game, event: MouseEvent) => void;
-    /** Content that scrolls away above the first row. */
-    header?: Snippet;
+    /** Content that scrolls away above the first row, given a card's width and gap. */
+    header?: Snippet<[number, number]>;
   } = $props();
   let width = $state(900),
     height = $state(700),
@@ -63,12 +63,9 @@
   let columns = $derived(
     Math.max(1, Math.floor((width + gap) / (minimumWidth + gap))),
   );
-  let thumbnail = $derived(
-    thumbnailWidth((width - gap * (columns - 1)) / columns, dpr),
-  );
-  let rowHeight = $derived(
-    ((width - gap * (columns - 1)) / columns) * 1.5 + (compact ? 60 : 78),
-  );
+  let cardWidth = $derived((width - gap * (columns - 1)) / columns);
+  let thumbnail = $derived(thumbnailWidth(cardWidth, dpr));
+  let rowHeight = $derived(cardWidth * 1.5 + (compact ? 60 : 78));
   let layout = $derived(gridLayout(games, groups, columns, rowHeight));
   let first = $derived(layout.rowAt(rowTop));
   let last = $derived(
@@ -157,7 +154,7 @@
   }}
 >
   {#if header}<div class="virtual-lead" bind:offsetHeight={lead}>
-      {@render header()}
+      {@render header(cardWidth, gap)}
     </div>{/if}
   <div style:height={`${layout.height}px`} class="virtual-space">
     {#each visible as row (row.key)}
