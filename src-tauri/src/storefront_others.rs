@@ -203,7 +203,7 @@ async fn gog_request(
     Ok(gog_products(&body?))
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Lists {
     pub trending: Vec<StoreGame>,
     pub released: Vec<StoreGame>,
@@ -231,34 +231,26 @@ pub(super) async fn gog_lists(state: &AppState, genre: &str, mode: &str, price: 
     };
     let year = civil_year(crate::now());
     let order = |value: &str| ("order", value.to_owned());
-    lists.trending = gog_request(state, &filters, &[order("desc:trending")])
-        .await
-        .unwrap_or_default();
     let range = ("releaseDate", format!("between:{},{year}", year - 1));
-    lists.released = gog_request(state, &filters, &[order("desc:trending"), range])
-        .await
-        .unwrap_or_default();
-    let newest = gog_request(
-        state,
-        &filters,
-        &[
+    // Asked together; pace() still spaces the requests out.
+    let ask = |extra: Vec<(&'static str, String)>| {
+        let filters = &filters;
+        async move { gog_request(state, filters, &extra).await.unwrap_or_default() }
+    };
+    let (trending, released, newest, rated, upcoming) = futures_util::join!(
+        ask(vec![order("desc:trending")]),
+        ask(vec![order("desc:trending"), range]),
+        ask(vec![
             order("desc:releaseDate"),
             ("releaseStatuses", "in:new-arrival".into()),
-        ],
-    )
-    .await
-    .unwrap_or_default();
-    lists.released = interleave(lists.released, newest, 2);
-    lists.rated = gog_request(state, &filters, &[order("desc:score")])
-        .await
-        .unwrap_or_default();
-    lists.upcoming = gog_request(
-        state,
-        &filters,
-        &[("releaseStatuses", "in:upcoming".into())],
-    )
-    .await
-    .unwrap_or_default();
+        ]),
+        ask(vec![order("desc:score")]),
+        ask(vec![("releaseStatuses", "in:upcoming".into())]),
+    );
+    lists.trending = trending;
+    lists.released = interleave(released, newest, 2);
+    lists.rated = rated;
+    lists.upcoming = upcoming;
     lists
 }
 

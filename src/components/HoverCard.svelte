@@ -4,8 +4,8 @@
   import type { Game } from "../lib/types";
   import { lastPlayedAt, activity } from "../lib/play-activity";
   import { mainExtraHours } from "../lib/game-facts";
-  import { consensusScore } from "../lib/ratings";
-  import { playTimeLabel } from "../lib/play-time";
+  import { gameScore } from "../lib/card-score";
+  import { playMinutes, playTimeLabel } from "../lib/play-time";
   let { lookup }: { lookup: (id: string) => Game | undefined } = $props();
   let shown = $state.raw<{ game: Game; left: number; top: number }>();
   onMount(() => {
@@ -42,12 +42,10 @@
   });
   function rows(game: Game): [string, string][] {
     const last = lastPlayedAt(game);
-    // Steam's total already includes sessions started from here.
-    const steam = activity(game)?.steam?.totalMinutes;
-    const tracked = game.trackedPlay?.totalSeconds;
-    const minutes = steam || (tracked ? tracked / 60 : undefined);
+    // Steam's total from any version, else whatever this copy's own source says.
+    const minutes = activity(game)?.steam?.totalMinutes || playMinutes(game);
     const hours = mainExtraHours(game);
-    const rating = consensusScore(game);
+    const rating = gameScore(game);
     return [
       ["Last played", last ? new Date(last).toLocaleDateString(undefined, { dateStyle: "medium" }) : "Not recorded"],
       ["Time played", minutes ? playTimeLabel(minutes) : "—"],

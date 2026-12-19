@@ -643,8 +643,8 @@ h1 {
 .account-error {
   overflow-wrap: anywhere;
 }
-.cover-wrap:focus-within .card-play,
-.cover-wrap:focus-within .card-favorite {
+.cover-wrap:has(:focus-visible) .card-play,
+.cover-wrap:has(:focus-visible) .card-favorite {
   opacity: 1;
   transform: none;
 }
@@ -1081,8 +1081,8 @@ textarea::placeholder {
 }
 .card-hide {
   position: absolute;
-  left: 9px;
-  top: 9px;
+  right: 9px;
+  top: 44px;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -1094,7 +1094,7 @@ textarea::placeholder {
   transition: opacity 0.15s;
 }
 .cover-wrap:hover .card-hide,
-.cover-wrap:focus-within .card-hide,
+.cover-wrap:has(:focus-visible) .card-hide,
 .card-hide:focus-visible,
 .card-hide.active {
   opacity: 1;
@@ -1107,13 +1107,13 @@ textarea::placeholder {
   color: #d7e9dc;
 }
 .cover-wrap:hover .card-favorite,
-.cover-wrap:focus-within .card-favorite {
+.cover-wrap:has(:focus-visible) .card-favorite {
   opacity: 1;
 }
 .card-play {
   position: absolute;
   right: 9px;
-  top: 44px;
+  bottom: 9px;
   width: 31px;
   height: 31px;
   border-radius: 50%;
@@ -1121,13 +1121,13 @@ textarea::placeholder {
   color: var(--on-accent);
   box-shadow: 0 3px 15px #0005;
   opacity: 0;
-  transform: translateY(-5px);
+  transform: translateY(5px);
   transition:
     opacity 0.15s,
     transform 0.15s;
 }
 .cover-wrap:hover .card-play,
-.cover-wrap:focus-within .card-play {
+.cover-wrap:has(:focus-visible) .card-play {
   opacity: 1;
   transform: none;
 }
@@ -1160,26 +1160,32 @@ textarea::placeholder {
   min-height: 13px;
   white-space: nowrap;
 }
-.source-dot {
-  width: 4px;
-  height: 4px;
-  background: var(--muted);
-  border-radius: 50%;
+.caption-source {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
-.game-caption .installed-indicator {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11px;
+.caption-source img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 3px;
 }
-.installed-indicator::before {
-  content: "";
-  display: inline-block;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  margin: 0 4px 2px 0;
-  background: var(--accent);
+/* itch.io's mark is white, so it needs its own backing. */
+.caption-source[data-source="itch"] img {
+  background: #fa5c5c;
+  padding: 2px;
+}
+.caption-source[data-source="emulated"] {
+  color: var(--accent);
+}
+.dim-uninstalled .game-uninstalled .cover-button {
+  filter: brightness(0.45) saturate(0.55);
+}
+.dim-uninstalled .game-uninstalled .cover-wrap:hover .cover-button,
+.dim-uninstalled .game-uninstalled .cover-button:focus-visible {
+  filter: none;
 }
 .cover-fallback {
   height: 100%;
@@ -2292,9 +2298,6 @@ form label > .optional {
   .library-toolbar {
     gap: 8px;
   }
-  .game-caption .installed-indicator {
-    display: none;
-  }
   .library-footer {
     font-size: 11px;
   }
@@ -2904,11 +2907,13 @@ dialog.artwork-dialog[open] {
   margin-top: 3px;
   font-size: 11px;
   gap: 4px;
-  overflow: hidden;
+  /* Clip long captions but leave room for the pill glow. */
+  overflow: clip;
+  overflow-clip-margin: 8px;
 }
 .compact-library .card-hide {
-  left: 6px;
-  top: 6px;
+  right: 6px;
+  top: 40px;
 }
 .compact-library .card-favorite {
   right: 6px;
@@ -2916,23 +2921,16 @@ dialog.artwork-dialog[open] {
 }
 .compact-library .card-play {
   right: 6px;
-  top: 40px;
+  bottom: 6px;
 }
-.compact-library .card-select:not(.visible) {
-  top: 40px;
+.compact-library .card-select {
+  left: 6px;
+  top: 6px;
 }
 @media (max-width: 760px) {
   .compact-library .library-heading {
     gap: 12px;
   }
-}
-.compact-library .game-caption > span:nth-child(2) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.compact-library .game-caption .installed-indicator {
-  flex-shrink: 0;
 }
 
 .setup-entry { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:16px 18px; margin:0 0 24px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
@@ -2958,16 +2956,15 @@ dialog.artwork-dialog[open] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.game-caption .installed-indicator { flex-shrink: 0; }
 /* Invisible quick actions must not intercept a click intended for the cover.
    They remain keyboard reachable and become interactive on hover or focus. */
 .card-favorite:not(.active), .card-hide:not(.active), .card-play { pointer-events: none; }
 .cover-wrap:hover .card-favorite,
-.cover-wrap:focus-within .card-favorite,
+.cover-wrap:has(:focus-visible) .card-favorite,
 .cover-wrap:hover .card-hide,
-.cover-wrap:focus-within .card-hide,
+.cover-wrap:has(:focus-visible) .card-hide,
 .cover-wrap:hover .card-play,
-.cover-wrap:focus-within .card-play { pointer-events: auto; }
+.cover-wrap:has(:focus-visible) .card-play { pointer-events: auto; }
 @media (hover: none) {
   .card-favorite, .card-favorite:not(.active), .card-hide, .card-hide:not(.active), .card-play { opacity: 1; transform: none; pointer-events: auto; }
 }
@@ -3077,7 +3074,7 @@ dialog.artwork-dialog[open] {
   max-width: min(230px, 100%);
 }
 
-.game-selected .cover-wrap{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px}.card-select{position:absolute;top:9px;left:9px;width:24px;height:24px;z-index:4;border:1px solid var(--accent);border-radius:6px;background:var(--surface);color:var(--accent);opacity:0}.game-card:hover .card-select,.card-select:focus-visible,.card-select.visible{opacity:1}.card-select.active{background:var(--accent);color:var(--on-accent)}.banished-settings-card{display:flex;align-items:center;gap:18px;text-align:left;padding:18px 22px;border:1px solid var(--line);border-radius:12px;background:var(--surface);width:100%;margin-bottom:20px}.banished-settings-card span{flex:1}.banished-settings-card small{display:block;color:var(--muted);margin-top:5px}.banished-settings-card b{font-size:24px;color:var(--accent)}dialog.banished-dialog{width:min(850px,94vw)}.banish-confirm>p{margin-bottom:16px}.banish-confirm-list{max-height:220px;overflow:auto;font-size:13px;color:var(--muted);line-height:1.9}.danger-button{background:var(--danger)!important;color:var(--bg)!important}.library-operation{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;gap:14px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--text)}
+.game-selected .cover-wrap{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px}.card-select{position:absolute;top:9px;left:9px;width:24px;height:24px;z-index:4;border:1px solid var(--accent);border-radius:6px;background:var(--surface);color:var(--accent);opacity:0}.cover-wrap:hover .card-select,.card-select:focus-visible,.card-select.visible{opacity:1}.card-select.active{background:var(--accent);color:var(--on-accent)}.banished-settings-card{display:flex;align-items:center;gap:18px;text-align:left;padding:18px 22px;border:1px solid var(--line);border-radius:12px;background:var(--surface);width:100%;margin-bottom:20px}.banished-settings-card span{flex:1}.banished-settings-card small{display:block;color:var(--muted);margin-top:5px}.banished-settings-card b{font-size:24px;color:var(--accent)}dialog.banished-dialog{width:min(850px,94vw)}.banish-confirm>p{margin-bottom:16px}.banish-confirm-list{max-height:220px;overflow:auto;font-size:13px;color:var(--muted);line-height:1.9}.danger-button{background:var(--danger)!important;color:var(--bg)!important}.library-operation{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;gap:14px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--text)}
 
 dialog.banished-dialog{max-width:850px;width:calc(100vw - 48px)}
 .bulk-actions select,.banished-controls input{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-size:12px;}
@@ -3090,8 +3087,8 @@ dialog.banished-dialog{max-width:850px;width:calc(100vw - 48px)}
 .bulk-selection-outside {
   color: var(--muted);
 }
-.card-select:not(.visible){top:44px;pointer-events:none;}
-.game-card:hover .card-select,.card-select:focus-visible,.card-select.visible{pointer-events:auto;}
+.card-select:not(.visible){pointer-events:none;}
+.cover-wrap:hover .card-select,.card-select:focus-visible,.card-select.visible{pointer-events:auto;}
 /* Smart Collections is a dedicated workflow; keep its action next to Filters. */
 .filter-pills .smart-collections-link { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); border: 1px solid var(--line); border-radius: 6px; background: transparent; white-space: nowrap; }
 .filter-pills .smart-collections-link:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
@@ -3294,3 +3291,71 @@ dialog.grouping-dialog { width: 980px; max-width: calc(100vw - 40px); }
   padding: 6px 8px;
   font-size: 12px;
 }
+
+.platform-switch button { font-size: 12px; padding: 4px 10px; }
+.platform-switch { margin-right: 6px; }
+.emulation-views { width: max-content; margin-bottom: 14px; }
+.emulation-views button { font-size: 12px; padding: 5px 12px; }
+/* Score pill, coloured by rank: gold, silver, green, blue, yellow, red.
+   Flat fills and heavy digits (only gold and silver glow), so the number stays crisp this small. */
+.score-pill {
+  margin-left: auto;
+  flex-shrink: 0;
+  min-width: 28px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 15px;
+  letter-spacing: 0.01em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: #b9bdc3;
+  color: #000;
+}
+.score-pill[data-tier="gold"] { background: #ffb700; box-shadow: 0 0 6px 1px #ffb700a6; }
+.score-pill[data-tier="silver"] { background: #eef3f9; box-shadow: inset 0 0 0 1px #8ba0b8, 0 0 6px 1px #cfe0f599; }
+.score-pill[data-tier="green"] { background: #4ade80; }
+.score-pill[data-tier="blue"] { background: #6cbcff; }
+.score-pill[data-tier="yellow"] { background: #fff23d; }
+.score-pill[data-tier="red"] { background: #c4161c; color: #fff; }
+select[data-pointer]:focus-visible { outline: none; }
+
+/* Library controls: one row when there is room, two tidy rows when there is not. */
+.library-controls { container-type: inline-size; flex-shrink: 0; }
+.narrow-system { display: none; }
+@container (max-width: 1250px) {
+  .library-controls .library-toolbar { row-gap: 10px; column-gap: 8px; justify-content: flex-start; }
+  .library-controls .filter-pills { flex-wrap: wrap; }
+  .library-controls .library-layout-controls { display: contents; }
+  /* The dropdowns share the second row. */
+  .library-controls .library-toolbar::after { content: ""; order: 2; flex-basis: 100%; margin-top: -10px; }
+  .library-controls .library-layout-controls > .sort-control,
+  .library-controls .library-layout-controls > .jump-group-button { order: 3; }
+  .library-controls .library-layout-controls > .sort-control {
+    display: flex;
+    flex: 1 1 170px;
+    max-width: 280px;
+  }
+  .library-controls .library-layout-controls > .sort-control > span { white-space: nowrap; }
+  .library-controls .library-layout-controls > .sort-control select {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+  .library-controls .system-bar { display: none; }
+}
+
+/* Logo row: home on the left, the settings gear on the right. */
+.brand-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-shrink: 0; margin-bottom: 20px; container-type: inline-size; }
+.sidebar .brand-row .brand { margin: 0; padding: 0 0 0 2px; gap: 6px; min-width: 0; font-size: clamp(12px, 9cqw, 17px); }
+.brand-settings { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 7px; color: var(--muted); background: transparent; }
+.brand-settings:hover { color: var(--text); background: var(--surface); }
+.brand-settings.nav-active { color: var(--accent); background: var(--surface-hover); }
+@media (max-width: 760px) {
+  .brand-row { flex-direction: column; gap: 8px; container-type: normal; margin-bottom: 18px; }
+}
+/* Manage sources sits inside Settings, so the settings page does the scrolling. */
+:root .workspace .settings-content .sources-page { overflow: visible; padding: 0; min-width: 0; }
+.settings-content .sources-page .inline-notice { margin-top: 12px; }

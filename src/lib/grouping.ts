@@ -1,5 +1,5 @@
 import { lastPlayedAt, recentSortAt } from "./play-activity";
-import { consensusScore } from "./ratings";
+import { gameScore } from "./card-score";
 import type {
   Game,
   GroupMode,
@@ -226,7 +226,7 @@ function facts(
   return {
     tags,
     size: size === undefined ? undefined : size / GIB,
-    rating: needed.has("rating") ? consensusScore(game) : undefined,
+    rating: needed.has("rating") ? gameScore(game) : undefined,
     hltb: needed.has("hltb") ? mainExtraHours(game) : undefined,
     release: needed.has("release") ? releaseSpan(game) : undefined,
     played: needed.has("played") ? time(lastPlayedAt(game)) : undefined,
@@ -516,7 +516,9 @@ function visitGroups(
       continue;
     }
     if (mode === "rating") {
-      const score = consensusScore(game);
+      // Grouped by the figure shown on the cover, so 8.96 counts as its "9".
+      const rated = gameScore(game);
+      const score = rated === undefined ? undefined : Math.round(rated * 10) / 10;
       const bucket =
         score === undefined
           ? 5

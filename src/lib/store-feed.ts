@@ -22,8 +22,14 @@ export interface StoreFeed {
   upcoming: StoreGame[];
   /** A saved copy that is due for a new one. */
   stale: boolean;
+  /** An early copy, sent while the rest of the lists are still being read. */
+  loading?: boolean;
   warning?: string;
 }
+
+/** An early copy never replaces a complete list already on the page. */
+export const takePartial = (current: StoreFeed | null, next: StoreFeed) =>
+  !current || current.loading ? next : current;
 
 export const storefronts = [
   { id: "steam", name: "Steam", url: "https://store.steampowered.com/" },
@@ -139,11 +145,17 @@ export const storeKey = (game: StoreGame) =>
   `${game.source ?? "steam"}:${game.appId}`;
 
 /**
- * A game sold in more than one store is listed once, from the store the user
- * prefers, or else from wherever it ranked first.
+ * A game sold in more than one store is listed once: a free offer first, then
+ * the store the user prefers, or else wherever it ranked first.
  */
 export function dedupeStores(games: StoreGame[], preferred?: Source) {
   const want = preferred ?? "steam";
+  const worth = (game: StoreGame) =>
+    game.released.startsWith("Free until")
+      ? 2
+      : (game.source ?? "steam") === want
+        ? 1
+        : 0;
   const place = new Map<string, number>();
   const kept: (StoreGame | null)[] = [];
   for (const game of games) {
@@ -152,10 +164,7 @@ export function dedupeStores(games: StoreGame[], preferred?: Source) {
     if (at === undefined) {
       if (key) place.set(key, kept.length);
       kept.push(game);
-    } else if (
-      (game.source ?? "steam") === want &&
-      (kept[at]?.source ?? "steam") !== want
-    ) {
+    } else if (worth(game) > worth(kept[at]!)) {
       kept[at] = game;
     }
   }
@@ -186,7 +195,7 @@ export function recentlyPlayedIds(games: Game[]) {
 }
 
 export const playerModes = [
-  ["all", "Show All"],
+  ["all", "Any mode"],
   ["single", "Single-player"],
   ["multi", "Multi-player"],
   ["mmo", "MMO"],

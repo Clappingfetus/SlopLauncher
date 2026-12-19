@@ -124,6 +124,8 @@ pub fn merge(
 pub fn preserve(existing: &Game, incoming: &mut Game) {
     // Only the session timer writes tracked time.
     incoming.tracked_play = existing.tracked_play.clone();
+    // Likewise, only the play-time sync writes what launchers recorded.
+    incoming.source_play = existing.source_play.clone();
     let merged = merge(&records(existing), &records(incoming), &incoming.copies);
     incoming.steam_activity = if merged.is_empty() {
         None

@@ -1,13 +1,15 @@
 <script lang="ts">
   import { hoverTitle, shownTitle } from "../lib/names";
   import { romKind } from "../lib/console-view";
-  import { Heart, Play, Download, Eye, EyeOff } from "@lucide/svelte";
-  import { consoleName } from "../lib/emulation";
+  import { Heart, Play, Download, Eye, EyeOff, Monitor } from "@lucide/svelte";
+  import { sourceIcons } from "../lib/source-icons";
+  import { consoleName, consoleShortName } from "../lib/emulation";
   import { sourceNames, type Game } from "../lib/types";
   import { preferredCopy } from "../lib/library";
   import { launchAction } from "../lib/launch-action";
   import { startGameDrag, endGameDrag, draggedGameId } from "../lib/game-drag";
   import Cover from "./Cover.svelte";
+  import { gameScore, scoreLabel, scoreRevision, scoreTier } from "../lib/card-score";
   import { playStates } from "../lib/play-state";
   let {
     game,
@@ -43,12 +45,15 @@
   let action = $derived(launchAction(game));
   let playState = $derived($playStates.get(game.id));
   let kind = $derived(romKind(game));
+  let score = $derived(gameScore(game, $scoreRevision));
+  let source = $derived(copy?.emulation ? "emulated" : (copy?.source ?? "manual"));
 </script>
 
 <article
   class="game-card"
   class:game-selected={selected}
   class:game-hidden={game.hidden}
+  class:game-uninstalled={!installed}
   class:game-dragging={$draggedGameId === game.id}
 >
   <div class="cover-wrap">
@@ -73,9 +78,8 @@
       aria-label={`View ${shownTitle(game)}`}
       ><Cover {game} {thumbnail} {priority} /></button
     >
-    {#if onselect}<button
-        class="card-select"
-        class:visible={selectionMode}
+    {#if onselect && selectionMode}<button
+        class="card-select visible"
         class:active={selected}
         aria-label={`${selected ? "Deselect" : "Select"} ${shownTitle(game)}`}
         aria-pressed={selected}
@@ -123,16 +127,26 @@
     >{shownTitle(game)}</button
   >
   <div class="game-caption">
-    <span class="source-dot" data-source={copy?.source}></span><span
-      class="game-source-label"
-      title={`${copy?.emulation ? consoleName(copy.emulation.platform) : (sourceNames[copy?.source] ?? "Local")}${versionCount > 1 ? ` · ${versionCount} versions` : ""}`}
-      >{copy?.emulation
-        ? `${consoleName(copy?.emulation?.platform)}${kind === "hack" ? " · Hack" : kind === "translation" ? " · Translation" : ""}`
-        : (sourceNames[copy?.source] ?? "Local")}{versionCount > 1
-        ? ` +${versionCount - 1}`
-        : ""}</span
-    >{#if installed}<span class="installed-indicator" title="Installed"
-        >Installed</span
-      >{/if}
+    <span
+      class="caption-source"
+      data-source={source}
+      role="img"
+      aria-label={copy?.emulation ? "Emulated" : (sourceNames[source] ?? "Local")}
+      title={copy?.emulation ? "Emulated" : (sourceNames[source] ?? "Local")}
+      >{#if sourceIcons[source]}<img src={sourceIcons[source]} alt="" />{:else}<Monitor
+          size={13}
+        />{/if}</span
+    >{#if copy?.emulation || versionCount > 1}<span
+        class="game-source-label"
+        title={`${copy?.emulation ? consoleName(copy.emulation.platform) : ""}${versionCount > 1 ? `${copy?.emulation ? " · " : ""}${versionCount} versions` : ""}`}
+        >{copy?.emulation
+          ? `${consoleShortName(copy.emulation.platform)}${kind === "hack" ? " · Hack" : kind === "translation" ? " · Translation" : ""}`
+          : ""}{versionCount > 1 ? ` +${versionCount - 1}` : ""}</span
+      >{/if}<span
+      class="score-pill"
+      data-tier={scoreTier(score)}
+      title={score === undefined ? "No rating yet" : `Rating ${scoreLabel(score)} out of 10`}
+      >{scoreLabel(score)}</span
+    >
   </div>
 </article>

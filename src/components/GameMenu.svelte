@@ -181,6 +181,7 @@
       menu.style.top = `${Math.max(12, Math.min(rect.top, innerHeight - rect.height - 12))}px`;
     });
   });
+  const playing = (id: string) => id === "continue" || id === "play-with";
   onMount(() => {
     const close = () => dismiss();
     const scroll = (event: Event) => {
@@ -205,6 +206,17 @@
     };
   });
 </script>
+
+{#snippet extra(action: { id: string; label: string; run: () => void })}<button
+    role="menuitem"
+    onclick={() => {
+      dismiss();
+      action.run();
+    }}
+    >{#if action.id === "continue"}<Play size={16} />{:else if action.id === "play-with"}<Gamepad2
+        size={16}
+      />{:else}<ListPlus size={16} />{/if}{action.label}</button
+  >{/snippet}
 
 {#if !anchor}<button
     bind:this={trigger}
@@ -315,6 +327,9 @@
           onplay?.();
         }}><Play size={16} />{playLabel}</button
       >{/if}
+    {#if batchCount <= 1}{#each actions.filter((a) => playing(a.id)) as action (action.id)}{@render extra(
+          action,
+        )}{/each}<hr />{/if}
     {#if batchCount <= 1}<button
         role="menuitem"
         onclick={() => {
@@ -337,16 +352,10 @@
           dismiss();
         }}><EyeOff size={16} />{hideLabel}</button
       >{/if}
-    {#if batchCount <= 1}{#each actions as action (action.id)}<button
-          role="menuitem"
-          onclick={() => {
-            dismiss();
-            action.run();
-          }}
-          >{#if action.id === "continue"}<Play size={16} />{:else if action.id === "play-with"}<Gamepad2
-              size={16}
-            />{:else}<ListPlus size={16} />{/if}{action.label}</button
-        >{/each}{/if}
+    <hr />
+    {#if batchCount <= 1}{#each actions.filter((a) => !playing(a.id)) as action (action.id)}{@render extra(
+          action,
+        )}{/each}{/if}
     {#if onaddtocollection}<button
         role="menuitem"
         data-collection-trigger
@@ -357,6 +366,7 @@
           size={14}
         /></button
       >{/if}
+    <hr />
     {#if batchCount <= 1}
       <button
         role="menuitem"
@@ -382,6 +392,14 @@
             onemulation?.();
           }}><Gamepad2 size={16} />Emulator Setup</button
         >{/if}
+      {#if onfilename}<button
+          role="menuitem"
+          onclick={() => {
+            dismiss();
+            onfilename?.();
+          }}><FileText size={16} />{filenameLabel}</button
+        >{/if}
+      <hr />
       {#if onremove}<button
           role="menuitem"
           title="Takes it out of the launcher. Game files are kept."
@@ -406,7 +424,7 @@
           onremove?.();
         }}><Trash2 size={16} />{removeLabel}</button
       >{/if}
-    {#if onfilename}<button
+    {#if batchCount > 1 && onfilename}<button
         role="menuitem"
         onclick={() => {
           dismiss();
@@ -427,10 +445,17 @@
 <style>
   .banish-action {
     color: var(--danger);
-    margin-top: 4px;
+  }
+  .game-menu hr {
+    border: 0;
     border-top: 1px solid var(--line);
-    border-radius: 0 0 6px 6px;
-    padding-top: 13px;
+    margin: 4px 6px;
+  }
+  /* An empty group leaves no doubled or dangling line. */
+  .game-menu hr:first-child,
+  .game-menu hr:last-child,
+  .game-menu hr + hr {
+    display: none;
   }
   .banish-action :global(svg) {
     color: var(--danger);
@@ -454,7 +479,7 @@
     justify-content: flex-start;
     gap: 10px;
     width: 100%;
-    padding: 12px 10px;
+    padding: 8px 10px;
     border-radius: 6px;
     font-size: 13px;
     text-align: left;

@@ -2,6 +2,8 @@
 mod filedrop;
 mod accounts;
 mod play_activity;
+mod play_time;
+mod ra_hash;
 mod cover_catalog;
 mod release_dates;
 mod banishment;
@@ -89,6 +91,9 @@ pub struct GameRecord<Metadata> {
     pub store_metadata: Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_override: Option<bool>,
+    /// Details typed in by hand, which automatic lookups leave alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_fields: Option<Vec<String>>,
     /// Show the ROM file name in place of the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefer_file_name: Option<bool>,
@@ -116,7 +121,7 @@ pub struct GameRecord<Metadata> {
     pub hidden: bool,
     pub status: String,
     pub notes: String,
-    /// The person's own 1-5 rating.
+    /// The person's own 1-10 rating.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_rating: Option<u8>,
     pub added_at: u64,
@@ -127,6 +132,8 @@ pub struct GameRecord<Metadata> {
     pub launcher_activity:Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracked_play:Option<Metadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_play:Option<Metadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_scan:Option<Metadata>,
     pub preferred_copy: Option<String>,
@@ -202,7 +209,7 @@ impl Default for Settings {
             smart_groups: vec![],
             collections: vec![],
             comfortable_library: false,
-            cover_size: 176,
+            cover_size: 210,
             theme: "dark".into(),
             start_installed: false,
             show_hidden_games: false,
@@ -994,6 +1001,7 @@ fn add_manual(title: String, executable: String, steam_id: Option<u32>) -> Resul
         screenshots: vec![],
         store_metadata: None,
         title_override: None,
+        edited_fields: None,
         prefer_file_name: None,
         favorite_updated_at: None,
         hidden_updated_at: None,
@@ -1007,7 +1015,7 @@ fn add_manual(title: String, executable: String, steam_id: Option<u32>) -> Resul
         last_played: None,
         steam_activity:None,
         launcher_activity:None,
-        tracked_play:None,
+        tracked_play:None,source_play:None,
         metadata_scan:None,
         preferred_copy: None,
         metadata_id: steam_id,
@@ -1340,6 +1348,7 @@ fn main() {
                 providers,
                 accounts,
             });
+            storefront::warm(app.handle().clone());
             Ok(())
         })
         .invoke_handler(guard_webview(tauri::generate_handler![
@@ -1373,7 +1382,9 @@ fn main() {
             check_manual_launch,
             backup::export_backup,
             backup::restore_backup,
+            game_files::drive_space,
             sessions::play_log,
+            play_time::sync_play_time,
             desktop::set_fullscreen,
             emulation::add_emulated,
             emulation::update_emulated,
@@ -1392,6 +1403,7 @@ fn main() {
             emulation::retroarch::detect_retroarch,
             emulation::retroarch::detect_emulators,
             retroachievements::match_retroachievements,
+            retroachievements::link_retroachievements,
             launch_game,
             game_files::browse_game_files,
             uninstall::plan_uninstall,
@@ -1543,6 +1555,7 @@ mod tests {
                 mode: "smart".into(),
                 group_id: "smart:short".into(),
                 groups: settings.smart_groups.clone(),
+                filter: None,
             }),
         });
         {
@@ -1715,7 +1728,7 @@ mod tests {
                 .unwrap();
             let restored: Settings = serde_json::from_str(&raw).unwrap();
             assert_eq!(restored.comfortable_library, comfortable);
-            assert_eq!(restored.cover_size, 176);
+            assert_eq!(restored.cover_size, 210);
         }
     }
     #[test]

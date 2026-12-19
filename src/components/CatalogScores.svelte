@@ -11,12 +11,15 @@
     revision,
     heading,
     onmatch,
+    reviewPages = false,
   }: {
     game: Game;
     versions: Game[];
     revision: number;
     heading: string;
     onmatch: () => void;
+    /** PC ratings apply, so the button matches store and critic pages. */
+    reviewPages?: boolean;
   } = $props();
   let found = $derived(catalogScores(game, versions, revision));
   let igdb = $derived(currentResult(game, "igdb", revision));
@@ -35,8 +38,9 @@
 <section class="scores" aria-label={heading}>
   <div class="heading">
     <h2>{heading}</h2>
-    {#if !igdb?.data}<button class="text-button" onclick={onmatch}
-        >Find on IGDB <ArrowUpRight size={12} /></button
+    {#if reviewPages || !igdb?.data}<button class="text-button" onclick={onmatch}
+        >{reviewPages ? "Match review pages" : "Find on IGDB"}
+        <ArrowUpRight size={12} /></button
       >{/if}
   </div>
   {#if found.length}<div class="values">

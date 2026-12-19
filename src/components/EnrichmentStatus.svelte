@@ -1,20 +1,16 @@
 <script lang="ts">
-  import { RotateCw, Library, Image, Database, Layers } from "@lucide/svelte";
+  import { Library, Image, Database, Layers } from "@lucide/svelte";
   import { onDestroy } from "svelte";
   import { ActivityLatch } from "../lib/activity-latch";
   import type { AccountSource } from "../lib/types";
   import type { EnrichmentProgress } from "../lib/enrichment";
   let {
     progress,
-    onrefresh,
-    enabled,
     syncing = [],
     downloads = 0,
     catalog = { total: 0, prepared: 0, working: false },
   }: {
     progress: EnrichmentProgress;
-    onrefresh?: () => void;
-    enabled: boolean;
     syncing?: AccountSource[];
     downloads?: number;
     catalog?: {
@@ -40,77 +36,53 @@
   let settled = $derived(
     Math.min(catalog.total, catalog.prepared + (catalog.retrying ?? 0)),
   );
-  let cacheActive = $derived((catalog.pending ?? 0) > 0);
+  // Covers waiting on a retry timer are not work in progress.
+  let cacheActive = $derived(catalog.working && (catalog.pending ?? 0) > 0);
+  let busy = $derived(libraryWorking || downloadWorking || active || cacheActive);
 </script>
 
-<section class="activity-bar" aria-label="Background activity">
-  <div class="activity-item" title="Connected library synchronization">
+{#if busy}<section class="activity-bar" aria-label="Background activity">
+  {#if libraryWorking}<div class="activity-item" title="Connected library synchronization">
     <Library size={13} class="item-icon" />
     <span class="item-label">Libraries</span>
-    <span class:working={libraryWorking} class="item-state"
-      >{libraryWorking ? "Syncing" : "Up to date"}</span
-    >
-  </div>
-  <div class="activity-item" title="Artwork download activity">
+    <span class="item-state working">Syncing</span>
+  </div>{/if}
+  {#if downloadWorking}<div class="activity-item" title="Artwork download activity">
     <Image size={13} class="item-icon" />
     <span class="item-label">Downloads</span>
-    <span class:working={downloadWorking} class="item-state"
-      >{downloadWorking ? "Working" : "Idle"}</span
-    >
-  </div>
-  <div class="activity-item progress-item">
+    <span class="item-state working">Working</span>
+  </div>{/if}
+  {#if active}<div class="activity-item progress-item">
     <Database size={13} class="item-icon" />
     <span class="item-label">Metadata</span>
-    <button
-      class="refresh"
-      aria-label="Scan missing metadata"
-      title="Scan games missing metadata"
-      disabled={active || !onrefresh}
-      onclick={onrefresh}><RotateCw size={12} /></button
-    >
     <progress
       aria-label="Metadata and resource checks"
       max={Math.max(progress.total, 1)}
-      value={active ? progress.completed : 0}
-      class:quiet={!active}
+      value={progress.completed}
     ></progress>
-    <span class="item-state progress-state"
-      >{active
-        ? `${progress.completed} / ${progress.total}`
-        : enabled
-          ? "Ready"
-          : "Paused"}</span
-    >
-  </div>
-  <div class="activity-item progress-item cache-item">
+    <span class="item-state progress-state">{progress.completed} / {progress.total}</span>
+  </div>{/if}
+  {#if cacheActive}<div class="activity-item progress-item cache-item">
     <Layers size={13} class="item-icon" />
     <span class="item-label">Cover cache</span>
     <progress
       aria-label="Cover cache preparation"
       max={Math.max(catalog.total, 1)}
-      value={cacheActive ? settled : 0}
-      class:quiet={!cacheActive}
+      value={settled}
     ></progress>
-    <span class="item-state progress-state"
-      >{!catalog.total
-        ? "Ready"
-        : cacheActive
-          ? `${settled} / ${catalog.total}`
-          : "Complete"}</span
-    >
-  </div>
-</section>
+    <span class="item-state progress-state">{settled} / {catalog.total}</span>
+  </div>{/if}
+</section>{/if}
 
 <style>
   .activity-bar {
     flex-shrink: 0;
-    display: grid;
-    grid-template-columns: minmax(130px, 0.85fr) minmax(120px, 0.8fr) minmax(
-        230px,
-        1.6fr
-      ) minmax(210px, 1.5fr);
-    min-height: 34px;
-    padding: 0 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 26px;
+    align-items: center;
+    min-height: 28px;
+    padding: 3px 16px;
     border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
     background: var(--bg);
     color: var(--faint);
@@ -120,15 +92,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 12px;
-    border-right: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  }
-  .activity-item:first-child {
-    padding-left: 0;
-  }
-  .activity-item:last-child {
-    padding-right: 0;
-    border-right: 0;
   }
   .activity-item :global(.item-icon) {
     color: var(--faint);
@@ -151,17 +114,8 @@
   .item-state.working {
     color: var(--accent);
   }
-  .activity-item:not(.progress-item) .item-state {
-    margin-left: auto;
-  }
-  .progress-state {
-    min-width: 8ch;
-    text-align: right;
-  }
   progress {
-    min-width: 24px;
-    width: 100%;
-    flex: 1;
+    width: 140px;
     height: 3px;
     border: 0;
     border-radius: 4px;
@@ -174,60 +128,5 @@
   }
   progress::-webkit-progress-value {
     background: var(--accent);
-  }
-  progress.quiet {
-    opacity: 0.35;
-  }
-  .refresh {
-    width: 24px;
-    height: 24px;
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    margin-right: -4px;
-    border-radius: 5px;
-    color: var(--faint);
-    background: transparent;
-    cursor: pointer;
-  }
-  .refresh:hover:not(:disabled),
-  .refresh:focus-visible {
-    color: var(--accent);
-    background: var(--surface-hover);
-  }
-  .refresh:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  @media (max-width: 1100px) {
-    .activity-bar {
-      padding-inline: 10px;
-      grid-template-columns: minmax(105px, 0.85fr) minmax(100px, 0.8fr) minmax(
-          195px,
-          1.6fr
-        ) minmax(180px, 1.5fr);
-    }
-    .activity-item {
-      gap: 5px;
-      padding-inline: 8px;
-    }
-    .progress-state {
-      min-width: 7ch;
-    }
-  }
-  @media (max-width: 820px) {
-    .activity-bar {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      padding-block: 3px;
-    }
-    .activity-item {
-      padding-block: 1px;
-    }
-    .activity-item:nth-child(2) {
-      border-right: 0;
-    }
-    .activity-item:nth-child(3) {
-      padding-left: 0;
-    }
   }
 </style>

@@ -73,6 +73,9 @@ pub struct Runtime {
     pub(crate) steam_tags: crate::tags::Runtime,
 }
 impl Runtime {
+    pub(crate) fn revision(&self) -> u64 {
+        self.credentials().revision
+    }
     pub(crate) fn retro_access(&self, revision: u64) -> Result<crate::retroachievements::Credentials, String> {
         let c = self.credentials();
         if c.revision != revision || !c.retro_achievements.configured() { return Err("Connect RetroAchievements in Settings first.".into()); }
@@ -98,26 +101,55 @@ impl Runtime {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+    /// Holds back every later request to a provider that has asked us to wait.
+    pub(crate) async fn hold(&self, provider: &str, wait: Duration) {
+        let (gap, burst) = allowance(provider);
+        // Past the burst's headroom, so what follows the wait is spaced out.
+        let full = Instant::now() + wait + gap * (burst - 1);
+        let mut rate = self.rate.lock().await;
+        let slot = rate.entry(provider.into()).or_insert(full);
+        *slot = (*slot).max(full);
+    }
     pub(crate) async fn pace(&self, provider: &str) {
-        let delay = match provider {
-            "igdb" => 310,
-            "store" => 1200,
-            "gog" => 700,
-            "steamgriddb" => 400,
-            _ => 1000,
-        };
+        let (gap, burst) = allowance(provider);
         let wait = {
             let mut rate = self.rate.lock().await;
             let current = Instant::now();
-            let slot = rate.get(provider).copied().unwrap_or(current).max(current);
-            rate.insert(provider.into(), slot + Duration::from_millis(delay));
-            slot.saturating_duration_since(current)
+            let slot = rate.get(provider).copied().unwrap_or(current);
+            let (wait, next) = turn(slot, current, gap, burst);
+            rate.insert(provider.into(), next);
+            wait
         };
         // A provider's rate limit must not hold up unrelated sources.
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
         }
     }
+}
+
+/// How often a provider may be asked: `burst` requests at once after a quiet
+/// spell, then one every `gap`.
+fn allowance(provider: &str) -> (Duration, u32) {
+    let (gap, burst) = match provider {
+        "igdb" => (310, 1),
+        // Steam's store: at most 210 requests in any five minutes.
+        "store" => (1500, 10),
+        // Steam's catalog API, a different host from its store search.
+        "steamapi" => (300, 4),
+        "gog" => (700, 5),
+        "steamgriddb" => (400, 1),
+        _ => (1000, 1),
+    };
+    (Duration::from_millis(gap), burst)
+}
+
+/// How long to wait for this request, and the mark to keep for the next one.
+fn turn(slot: Instant, now: Instant, gap: Duration, burst: u32) -> (Duration, Instant) {
+    let slot = slot.max(now);
+    (
+        slot.saturating_duration_since(now + gap * (burst - 1)),
+        slot + gap,
+    )
 }
 pub fn setup_schema(db: &Connection) -> Result<(), String> {
     crate::banishment::setup(db)?;
@@ -1247,6 +1279,26 @@ pub async fn screen_scraper_artwork(reference: &str, state: &AppState) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_burst_goes_at_once_and_the_rest_are_spaced() {
+        let (now, gap) = (Instant::now(), Duration::from_millis(1500));
+        let mut slot = now;
+        let waits: Vec<_> = (0..13)
+            .map(|_| {
+                let (wait, next) = turn(slot, now, gap, 10);
+                slot = next;
+                wait.as_millis()
+            })
+            .collect();
+        assert_eq!(waits[..10], [0; 10]);
+        assert_eq!(waits[10..], [1500, 3000, 4500]);
+        // Ten quiet gaps later the whole burst is available again.
+        assert_eq!(turn(slot, slot + gap * 10, gap, 10).0, Duration::ZERO);
+        // With no burst the spacing is as it always was.
+        let (_, next) = turn(now, now, gap, 1);
+        assert_eq!(turn(next, now, gap, 1).0, gap);
+    }
+
     fn fixture_game() -> Game {
         serde_json::from_value(json!({"id":"provider-test","title":"Elden Ring","metadataId":1245620,"copies":[{"id":"steam:1245620","source":"steam","sourceId":"1245620","installed":false}],"genres":[],"screenshots":[],"favorite":false,"status":"unplayed","notes":"","addedAt":1})).unwrap()
     }

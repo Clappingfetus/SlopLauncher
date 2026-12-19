@@ -653,6 +653,34 @@ async fn refreshed(source: &str, state: &AppState, mut a: Account) -> Result<Acc
     save_current(state, source, &a)?;
     Ok(a)
 }
+/// Seconds per Epic app name, as Epic's launcher shows them. `None` when Epic is
+/// not connected or did not answer.
+pub(crate) async fn epic_playtime(state: &AppState) -> Option<std::collections::HashMap<String, u64>> {
+    let lock = state.accounts.lock("epic").ok()?;
+    let _guard = lock.lock().await;
+    let a = state.accounts.get("epic");
+    if !view("epic", &a).connected || a.reconnect_required {
+        return None;
+    }
+    let a = refreshed("epic", state, a).await.ok()?;
+    if !safe_identity(&a.account_id) {
+        return None;
+    }
+    let v = response(
+        state
+            .client
+            .get(format!("https://library-service.live.use1a.on.epicgames.com/library/api/public/playtime/account/{}/all", a.account_id))
+            .bearer_auth(&a.access_token),
+    )
+    .await
+    .ok()?;
+    Some(
+        v.as_array()?
+            .iter()
+            .filter_map(|r| Some((r["artifactId"].as_str()?.to_string(), number(&r["totalTime"])?)))
+            .collect(),
+    )
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult {
@@ -699,6 +727,7 @@ fn owned_game(source: &str, id: &str, title: &str, a: &Account) -> Game {
         screenshots: vec![],
         store_metadata: None,
         title_override: None,
+        edited_fields: None,
         prefer_file_name: None,
         favorite_updated_at: None,
         hidden_updated_at: None,
@@ -712,7 +741,7 @@ fn owned_game(source: &str, id: &str, title: &str, a: &Account) -> Game {
         last_played: None,
         steam_activity:None,
         launcher_activity:None,
-        tracked_play:None,
+        tracked_play:None,source_play:None,
         metadata_scan:None,
         preferred_copy: None,
         metadata_id: sid,

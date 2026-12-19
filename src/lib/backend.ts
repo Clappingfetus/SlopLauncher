@@ -16,7 +16,12 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import type { StoreFeed, StoreFilter, StoreGame } from "./store-feed";
 import { currentResult } from "./enrichment-identity";
-import { invoke, isTauri, convertFileSrc } from "@tauri-apps/api/core";
+import {
+  Channel,
+  invoke,
+  isTauri,
+  convertFileSrc,
+} from "@tauri-apps/api/core";
 import {
   ArtworkLoader,
   decodeArtwork,
@@ -312,14 +317,38 @@ export const webPageAction = (
 export const storeFeed = (
   genres: string[],
   filter: StoreFilter,
+  /** Bring lists that are due up to date, rather than take any saved copy. */
   refresh: boolean,
-) => invoke<StoreFeed>("store_feed", { genres, ...filter, refresh });
+  /** Read the stores again whatever is saved. */
+  force: boolean,
+  /** Given the lists so far while they are still being read. */
+  partial: (feed: StoreFeed) => void,
+) => {
+  const onPartial = new Channel<StoreFeed>();
+  let done = false;
+  onPartial.onmessage = (feed) => {
+    if (!done) partial(feed);
+  };
+  return invoke<StoreFeed>("store_feed", {
+    genres,
+    ...filter,
+    refresh,
+    force,
+    onPartial,
+  }).finally(() => (done = true));
+};
 export const storeRecommendations = (
   appIds: number[],
   filter: StoreFilter,
   refresh: boolean,
+  force: boolean,
 ) =>
-  invoke<StoreGame[]>("store_recommendations", { appIds, ...filter, refresh });
+  invoke<{ games: StoreGame[]; stale: boolean }>("store_recommendations", {
+    appIds,
+    ...filter,
+    refresh,
+    force,
+  });
 export const storeSearch = (
   term: string,
   genres: string[],

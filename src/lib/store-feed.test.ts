@@ -8,6 +8,7 @@ import {
   recentlyPlayedIds,
   recentlyReleased,
   stillUpcoming,
+  takePartial,
 } from "./store-feed";
 import type { Game } from "./types";
 
@@ -119,4 +120,33 @@ test("genres are alphabetical after All, and none repeat", () => {
     [...labels].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })),
   );
   expect(new Set(genres.map(([id]) => id)).size).toBe(genres.length);
+});
+
+test("a free offer is kept over the preferred store's paid listing", () => {
+  const listing = (source: "steam" | "epic", released: string) => ({
+    ...game(released),
+    title: "Given away",
+    source,
+  });
+  const games = [
+    listing("steam", "Jan 2, 2024"),
+    listing("epic", "Free until Dec 17"),
+  ];
+  expect(dedupeStores(games, "steam")).toEqual([games[1]]);
+  expect(dedupeStores([games[1], games[0]])).toEqual([games[1]]);
+});
+
+test("an early copy fills the page but never replaces a complete list", () => {
+  const feed = (fetchedAt: number, loading: boolean) => ({
+    fetchedAt,
+    trending: [],
+    released: [],
+    rated: [],
+    upcoming: [],
+    stale: false,
+    loading,
+  });
+  expect(takePartial(null, feed(1, true)).fetchedAt).toBe(1);
+  expect(takePartial(feed(1, true), feed(2, true)).fetchedAt).toBe(2);
+  expect(takePartial(feed(1, false), feed(2, true)).fetchedAt).toBe(1);
 });

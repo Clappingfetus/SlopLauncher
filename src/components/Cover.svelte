@@ -28,6 +28,8 @@
   let resolved = $state({ key: "", src: "" });
   let reconnect = $state(0);
   let reveal = $state(false);
+  // The title stays under an image until its pixels have arrived.
+  let painted = $state("");
   let rejected = $state.raw<{ identity: string; urls: string[] }>({
     identity: "",
     urls: [],
@@ -146,6 +148,7 @@
     decoding="async"
     onload={(event) => {
       const image = event.currentTarget as HTMLImageElement;
+      painted = image.getAttribute("src") ?? "";
       shape = {
         src: image.getAttribute("src") ?? "",
         wide: image.naturalWidth > image.naturalHeight * 1.05,
@@ -161,7 +164,14 @@
     }}
   />{/snippet}
 
-{#if display && !failed}<span class="cover-frame" class:framed>
+{#if display && !failed}{@const pending = painted !== display}<span
+    class="cover-frame"
+    class:framed
+    class:pending
+  >
+    {#if pending}<div class="cover-fallback loading-art" aria-hidden="true">
+        <span>{shownTitle(game)}</span>
+      </div>{/if}
     {#if framed}<img class="frame-blur" src={display} alt="" />{/if}
     {@render art()}
   </span>{:else}<div
@@ -181,6 +191,21 @@
 <style>
   .cover-frame {
     display: contents;
+  }
+  .cover-frame.pending {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+  }
+  .cover-frame.pending > :global(*) {
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .cover-frame.pending > img {
+    position: relative;
+    z-index: 1;
   }
   .cover-frame.framed {
     display: block;

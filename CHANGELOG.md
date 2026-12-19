@@ -2,18 +2,51 @@
 
 ## Unreleased
 
-## v0.16.0 · December 18, 2026
+## v0.17.0 · December 19, 2026
+
+### Store
+
+- The Store shows your saved lists at once and updates them quietly in the background. The building bar appears only when nothing is saved yet.
+- Picking several genres builds one list with one progress bar and reuses the genres already saved.
+- The default Store list is brought up to date after the app starts.
+- Store genres fit on one row, with the rest under More genres.
+
+### Library and game pages
+
+- Covers show a colored score pill. Grouping, sorting, smart collections and the game page use the same consensus score.
+- Your own rating now goes to 10 stars.
+- Home, Library, Recently played, Favorites and collections can show PC games, emulated games or both.
+- Covers have a new button layout, show the store logo under the art and use short console names.
+- Box art of games that are not installed is dimmed. You can turn this off in Settings.
+- Active filters show as chips with Clear all, and a filter can be saved as a smart collection.
+- The Select games and Pick for me buttons are gone. Ctrl click or Shift click a cover to select games.
+- Search says how many hidden games match and can show them.
+- Edit details changes title, description, developer, publisher, release date and genres, and later lookups keep your text.
+- A game without background art gets a compact header, and screenshots are a single sideways strip.
+
+### Settings and appearance
+
+- Settings is a gear beside the logo, and Manage sources is inside Settings.
+- Ten new color themes, six of them multicolor.
+- Text size can be set from 90% to 140%.
+- A Storage page shows installed games by drive.
+- The Activity log under Emulation shows each metadata lookup as it happens.
+- Disconnect asks before erasing a saved key or account.
+- A library that will not open shows a plain message with Retry and Restore from backup.
+
+### Play time and achievements
+
+- Emulated games are matched to RetroAchievements automatically, including zipped games and most disc games.
+- Stats counts hidden games that have play time and separates played games with no status.
 
 ### Interface
 
 - One search field sits in the top bar of every page. Typing anywhere shows the matches in your library, and Ctrl K still opens the quick launcher.
 - Secondary text is a step larger and lighter.
 - Page titles are no longer repeated above the heading. The path at the top shows only on a game's page.
-- Play and Install badges on covers sit in the top corner with the heart, clear of the title art.
-- Installed is labelled the same way on Home and in the library.
 - A game's page puts Favorite beside Play, groups the external links apart, spells out How long to beat, and drops the single-tab bar.
-- Select games, Group by and Sort by look like buttons, and Your progress opens a themed list.
-- The sidebar's Sources page is now Manage sources. Every source shows a count, Emulated and Manually added have new icons, and the drag hint shows only while a collection is empty.
+- Group by and Sort by look like buttons, and Your progress opens a themed list.
+- Every source shows a count, Emulated and Manually added have new icons, and the drag hint shows only while a collection is empty.
 - Home moved Reset row order into a menu and dropped the Open Library button and game count.
 
 ### Emulation and library

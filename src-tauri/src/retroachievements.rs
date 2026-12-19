@@ -90,7 +90,7 @@ pub async fn lookup(game:&Game,revision:u64,state:&AppState)->Result<ResultData,
     let c=state.providers.retro_access(revision)?;
     let copy=game.copies.iter().find(|c|Some(&c.id)==game.preferred_copy.as_ref()).or_else(||game.copies.iter().find(|c|c.installed && c.available!=Some(false))).or_else(||game.copies.first()).ok_or("Select an emulated game copy.")?;
     let emulation=copy.emulation.as_ref().filter(|_|copy.source=="emulated").ok_or("RetroAchievements is available for emulated games.")?;
-    let Some(id)=emulation.retro_achievements_game_id.filter(|id|*id>0) else {return Ok(result("needs-match",None,Some("Link this game's RetroAchievements page to load its progress.".into()),86_400_000));};
+    let Some(id)=emulation.retro_achievements_game_id.filter(|id|*id>0) else {return Ok(automatic_match(state,&c,revision,&emulation.platform,&emulation.game_path).await);};
     let key=serde_json::to_string(&(1,cache_identity(game,"retroachievements"),&copy.id,&emulation.platform,&emulation.game_path,id,&c.user_id)).map_err(|_|"Invalid achievement identity")?;
     {
         let db=state.db.lock().map_err(|_|"Achievement cache is busy")?;
@@ -115,17 +115,125 @@ pub async fn lookup(game:&Game,revision:u64,state:&AppState)->Result<ResultData,
     #[test] fn credentials_keep_secrets_out_of_public_status_and_require_complete_input(){let mut c=Credentials::default();assert!(c.update(Input{username:Some("player".into()),api_key:None}).is_err());assert!(!c.configured());assert!(!c.update(Input{username:None,api_key:None}).unwrap());}
 }
 
+/// Looks an unlinked game file up in its console's hash list. The frontend saves
+/// the link, so a rematched or removed game never receives a stale one.
+async fn automatic_match(state: &AppState, c: &Credentials, revision: u64, platform: &str, path: &str) -> ResultData {
+    const MANUAL: &str = "Link this game's RetroAchievements page to load its progress.";
+    match find_set(state, c, revision, platform, path).await {
+        Ok(Some((game_id, title))) => result("ready", Some(json!({"retroMatch":{"gameId":game_id,"title":title}})), None, 86_400_000),
+        Ok(None) => result("needs-match", None, Some(format!("RetroAchievements has no set for this exact file. {MANUAL}")), 7 * 86_400_000),
+        Err(_) => result("unavailable", None, Some("RetroAchievements is temporarily unavailable. A retry is scheduled.".into()), 900_000),
+    }
+}
+
+/// The set for one game file: None when the file cannot be hashed or no set
+/// lists it, an error only when RetroAchievements could not be asked.
+async fn find_set(state: &AppState, c: &Credentials, revision: u64, platform: &str, path: &str) -> Result<Option<(u32, String)>, String> {
+    let Some(console) = crate::emulation::retroachievements_console(platform).or(match platform { "ps1" => Some(12), "ps2" => Some(21), _ => None }) else { return Ok(None) };
+    if !crate::ra_hash::supported(platform) {
+        return Ok(None);
+    }
+    let (kind, file) = (platform.to_string(), std::path::PathBuf::from(path));
+    // Disc images take a moment to read.
+    let Some(hash) = tauri::async_runtime::spawn_blocking(move || crate::ra_hash::hash_file(&kind, &file)).await.map_err(|_| "Matching was interrupted.")? else { return Ok(None) };
+    let list = hash_list(state, c, revision, console).await?;
+    Ok(list.into_iter().find(|(h, _, _)| *h == hash).map(|(_, id, title)| (id, title)))
+}
+
+/// Saves a found link into one game without rewriting the library. A link the
+/// person already made, or a copy that now points elsewhere, is left alone.
+fn link(db: &rusqlite::Connection, game_id: &str, copy_id: &str, path: &str, set: u32) -> Result<(), String> {
+    let raw: String = match db.query_row("SELECT data FROM games WHERE id=?1", [game_id], |r| r.get(0)) {
+        Ok(raw) => raw,
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(()),
+        Err(_) => return Err("Could not save the achievement link".into()),
+    };
+    let mut document: Value = serde_json::from_str(&raw).map_err(|_| "Invalid saved game")?;
+    let Some(emulation) = document["copies"]
+        .as_array_mut()
+        .and_then(|copies| copies.iter_mut().find(|c| c["id"] == copy_id && c["emulation"]["gamePath"] == path))
+        .and_then(|c| c["emulation"].as_object_mut())
+    else {
+        return Ok(());
+    };
+    if emulation.get("retroAchievementsGameId").is_some_and(|v| !v.is_null()) {
+        return Ok(());
+    }
+    emulation.insert("retroAchievementsGameId".into(), json!(set));
+    db.execute("UPDATE games SET data=?2 WHERE id=?1", params![game_id, document.to_string()])
+        .map_err(|_| "Could not save the achievement link")?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn link_retroachievements(game_id: String, copy_id: String, game_path: String, set: u32, state: State<'_, AppState>) -> Result<(), String> {
+    link(&*state.db.lock().map_err(|_| "Library is busy")?, &game_id, &copy_id, &game_path, set)
+}
+
+// ---- Play time --------------------------------------------------------------
+
+const PLAYTIME_TTL: u64 = 6 * 3_600_000;
+
+fn cached<T: serde::de::DeserializeOwned>(state: &AppState, key: &str, revision: u64) -> Option<T> {
+    let db = state.db.lock().ok()?;
+    let raw: String = db.query_row("SELECT data FROM provider_cache WHERE provider='retroachievements' AND identity=?1 AND revision=?2 AND expires>?3", params![key, revision, now()], |r| r.get(0)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn remember(state: &AppState, key: &str, revision: u64, value: &impl Serialize, ttl: u64) {
+    if let (Ok(db), Ok(text)) = (state.db.lock(), serde_json::to_string(value)) {
+        let _ = db.execute("INSERT OR REPLACE INTO provider_cache(provider,identity,revision,data,expires)VALUES('retroachievements',?1,?2,?3,?4)", params![key, revision, text, now() + ttl]);
+    }
+}
+
+/// Copy id to (set id, seconds) for emulated copies given as
+/// (copy id, linked set, platform, game file). An unlinked file is matched by
+/// its hash for this purpose only; the game's own link is left alone.
+pub(crate) async fn playtimes(state: &AppState, copies: Vec<(String, Option<u32>, String, String)>, mut budget: usize) -> std::collections::HashMap<String, (u32, u64)> {
+    let mut found = std::collections::HashMap::new();
+    let revision = state.providers.revision();
+    let Ok(c) = state.providers.retro_access(revision) else { return found };
+    for (copy_id, linked, platform, path) in copies {
+        let id = match linked {
+            Some(id) => id,
+            None => {
+                let Ok(Some((id, _))) = find_set(state, &c, revision, &platform, &path).await else { continue };
+                id
+            }
+        };
+        let key = format!("playtime:{id}:{}", c.user_id);
+        let seconds = match cached::<u64>(state, &key, revision) {
+            Some(seconds) => seconds,
+            None => {
+                if budget == 0 { continue; }
+                budget -= 1;
+                let Ok(v) = request(state, &c, "API_GetGameInfoAndUserProgress.php", &[("g", &id.to_string()), ("u", &c.user_id)]).await else {
+                    // Offline or rate limited: leave the rest for the next run.
+                    budget = 0;
+                    continue;
+                };
+                let seconds = number(&v["UserTotalPlaytime"]).filter(|s| *s < 3_600_000_000).unwrap_or(0);
+                // A game never played there is unlikely to change today.
+                remember(state, &key, revision, &seconds, if seconds == 0 { 4 * PLAYTIME_TTL } else { PLAYTIME_TTL });
+                seconds
+            }
+        };
+        found.insert(copy_id, (id, seconds));
+    }
+    found
+}
+
 // ---- Matching a game file to its achievement set by hash --------------------
 use md5::{Digest, Md5};
 use tauri::State;
 
 /// Consoles whose RetroAchievements hash is a plain MD5 of the file (after
 /// removing a copier header). Disc systems use special hashes and are not matched here.
-const HASHED: &[&str] = &[
+pub(crate) const HASHED: &[&str] = &[
     "nes", "snes", "n64", "gb", "gbc", "gba", "genesis", "mastersystem", "gamegear", "sega32x",
     "virtualboy", "colecovision", "ngp", "wonderswan", "atari2600", "atari7800", "lynx", "pcengine",
 ];
-const MAX_ROM: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_ROM: u64 = 64 * 1024 * 1024;
 
 /// The RetroAchievements hash of a game file, or None when this console is not supported.
 pub fn rom_hash(platform: &str, data: &[u8]) -> Option<String> {
@@ -189,8 +297,6 @@ pub struct Matched {
 #[tauri::command]
 pub async fn match_retroachievements(path: String, platform: String, revision: u64, state: State<'_, AppState>) -> Result<Matched, String> {
     let c = state.providers.retro_access(revision)?;
-    let console = crate::emulation::retroachievements_console(&platform).filter(|_| HASHED.contains(&platform.as_str()))
-        .ok_or("Automatic matching is not available for this system yet. Paste its RetroAchievements page instead.")?;
     let file = std::path::PathBuf::from(&path);
     let in_library = {
         let db = state.db.lock().map_err(|_| "Library is busy")?;
@@ -199,18 +305,25 @@ pub async fn match_retroachievements(path: String, platform: String, revision: u
     if !in_library || !file.is_file() {
         return Err("That game file is not in your library or could not be found.".into());
     }
-    let hash = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
-        let meta = std::fs::metadata(&file).map_err(|_| "The game file could not be read.".to_string())?;
-        if meta.len() > MAX_ROM {
-            return Err("This file is too large to match automatically. Paste its RetroAchievements page instead.".into());
-        }
-        let data = std::fs::read(&file).map_err(|_| "The game file could not be read.".to_string())?;
-        Ok(rom_hash(&platform, &data))
-    }).await.map_err(|_| "Matching was interrupted.")??
-    .ok_or("This file type could not be hashed. Zipped or unusual dumps need a manual link.")?;
-    let list = hash_list(&state, &c, revision, console).await?;
-    list.into_iter().find(|(h, _, _)| *h == hash).map(|(_, game_id, title)| Matched { game_id, title })
-        .ok_or_else(|| "RetroAchievements has no achievement set for this exact file. Another dump or region may match, or paste its page.".into())
+    find_set(&state, &c, revision, &platform, &path).await?
+        .map(|(game_id, title)| Matched { game_id, title })
+        .ok_or_else(|| "RetroAchievements has no achievement set for this file, or this file type cannot be read. Another dump or region may match, or paste its page.".into())
+}
+
+#[cfg(test)] mod link_tests {
+    use super::*;
+    #[test] fn an_automatic_link_never_replaces_one_or_follows_a_moved_file(){
+        let db=rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE games(id TEXT PRIMARY KEY,data TEXT)").unwrap();
+        db.execute("INSERT INTO games VALUES('g',?1)",[json!({"notes":"keep","copies":[{"id":"c","emulation":{"gamePath":"a.nes"}}]}).to_string()]).unwrap();
+        let saved=||->Value{serde_json::from_str(&db.query_row("SELECT data FROM games",[],|r|r.get::<_,String>(0)).unwrap()).unwrap()};
+        link(&db,"g","c","moved.nes",1).unwrap();
+        assert!(saved()["copies"][0]["emulation"].get("retroAchievementsGameId").is_none());
+        link(&db,"g","c","a.nes",1).unwrap();link(&db,"g","c","a.nes",2).unwrap();
+        assert_eq!(saved()["copies"][0]["emulation"]["retroAchievementsGameId"],1);
+        assert_eq!(saved()["notes"],"keep");
+        link(&db,"gone","c","a.nes",1).unwrap();
+    }
 }
 
 #[cfg(test)] mod hash_tests {

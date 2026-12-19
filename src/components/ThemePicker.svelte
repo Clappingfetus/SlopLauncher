@@ -5,6 +5,10 @@
     value,
     onchange,
   }: { value: ThemeId; onchange: (theme: ThemeId) => void } = $props();
+  const groups = [
+    { name: "One color", themes: themes.filter((theme) => !("pops" in theme)) },
+    { name: "Multicolor", themes: themes.filter((theme) => "pops" in theme) },
+  ];
 </script>
 
 <section class="theme-picker" aria-labelledby="theme-picker-title">
@@ -15,8 +19,10 @@
     </div>
     <span>{resolveTheme(value).name}</span>
   </div>
-  <div class="theme-grid" role="group" aria-label="Color themes">
-    {#each themes as theme (theme.id)}
+  {#each groups as group (group.name)}
+  <h4>{group.name}</h4>
+  <div class="theme-grid" role="group" aria-label={`${group.name} themes`}>
+    {#each group.themes as theme (theme.id)}
       <button
         type="button"
         class="theme-option"
@@ -30,6 +36,9 @@
           aria-hidden="true"
           style={`--swatch-bg:${theme.colors[0]};--swatch-sidebar:${theme.colors[1]};--swatch-surface:${theme.colors[2]};--swatch-accent:${theme.colors[8]}`}
         >
+          {#if "pops" in theme}<span class="swatch-pops">
+              {#each theme.pops as pop}<i style:background={pop}></i>{/each}
+            </span>{/if}
           <span class="swatch-sidebar"><i></i><i></i><i></i></span><span
             class="swatch-content"
             ><i></i><span><b></b><b></b><b></b></span></span
@@ -44,6 +53,7 @@
       </button>
     {/each}
   </div>
+  {/each}
 </section>
 
 <style>
@@ -70,6 +80,27 @@
   .theme-picker-heading > span {
     font-size: 11px;
     color: var(--accent);
+  }
+  h4 {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--faint);
+    margin: 14px 0 8px;
+  }
+  h4:first-of-type {
+    margin-top: 0;
+  }
+  .swatch-pops {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+    display: flex;
+    gap: 3px;
+  }
+  .swatch-pops i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
   }
   .theme-grid {
     display: grid;
@@ -98,6 +129,7 @@
     background: color-mix(in srgb, var(--accent) 7%, transparent);
   }
   .theme-swatch {
+    position: relative;
     height: 46px;
     display: flex;
     border-radius: 4px;

@@ -15,6 +15,9 @@ pub struct CollectionRule {
     pub mode: String,
     pub group_id: String,
     pub groups: Vec<serde_json::Value>,
+    /// A saved library search, when the mode is "filter".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
 }
 pub fn validate(collections: &[Collection]) -> Result<(), String> {
     if collections.len() > 128 {
@@ -33,7 +36,15 @@ pub fn validate(collections: &[Collection]) -> Result<(), String> {
         {
             return Err("Collections need unique IDs and names of 1 to 80 characters.".into());
         }
-        if let Some(rule) = &c.rule {
+        if let Some(rule) = c.rule.as_ref().filter(|rule| rule.mode == "filter") {
+            if rule.group_id != "filter"
+                || !rule.groups.is_empty()
+                || !c.game_ids.is_empty()
+                || !rule.filter.as_ref().is_some_and(|f| f.is_object() && f.to_string().len() <= 2_000)
+            {
+                return Err("Invalid saved filter collection".into());
+            }
+        } else if let Some(rule) = &c.rule {
             if rule.mode == "none"
                 || rule.group_id.is_empty()
                 || rule.group_id.len() > 256

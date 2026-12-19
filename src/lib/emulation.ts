@@ -265,6 +265,24 @@ export function consoleGroups() {
 export function consoleName(id?: string) {
   return consoles.find((p) => p.id === id)?.name ?? "Emulated";
 }
+/** The names players use, for tight spots such as the caption under a cover. */
+const shortNames: Record<ConsoleId, string> = {
+  ps1: "PS1", ps2: "PS2", ps3: "PS3", ps4: "PS4", psp: "PSP",
+  nes: "NES", snes: "SNES", n64: "N64", gamecube: "GameCube", wii: "Wii",
+  wiiu: "Wii U", switch: "Switch", gb: "GB", gbc: "GBC", gba: "GBA",
+  nds: "DS", n3ds: "3DS", virtualboy: "Virtual Boy",
+  genesis: "Genesis", mastersystem: "Master System", gamegear: "Game Gear",
+  segacd: "Sega CD", sega32x: "32X", saturn: "Saturn", dreamcast: "Dreamcast",
+  xbox: "Xbox", xbox360: "X360",
+  atari2600: "2600", atari7800: "7800", lynx: "Lynx", jaguar: "Jaguar",
+  pcengine: "TG-16", neogeo: "Neo Geo", ngp: "NGP", arcade: "Arcade",
+  "3do": "3DO", wonderswan: "WonderSwan", colecovision: "ColecoVision",
+  intellivision: "Intellivision", msx: "MSX", c64: "C64", amiga: "Amiga",
+  other: "Other",
+};
+export function consoleShortName(id?: string) {
+  return shortNames[id as ConsoleId] ?? "Emulated";
+}
 export function presetsFor(platform: ConsoleId) {
   return emulatorPresets.filter((p) =>
     (p.consoles as readonly string[]).includes(platform),

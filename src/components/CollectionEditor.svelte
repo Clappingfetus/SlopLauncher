@@ -196,7 +196,9 @@
     >
     <p class="field-hint">
       {live
-        ? "Live Collection: saved group rules match your whole library, including new games and metadata changes. Search and library filters are not saved. Membership follows the rules."
+        ? start.rule.mode === "filter"
+          ? "Live Collection: your saved search and filters run over the whole library, including new games. Hidden games are left out."
+          : "Live Collection: saved group rules match your whole library, including new games and metadata changes. Search and library filters are not saved. Membership follows the rules."
         : "Snapshot: current matches are saved as a regular Collection. You can add or remove games yourself."}
     </p>{/if}
   <div class="collection-selection-heading">

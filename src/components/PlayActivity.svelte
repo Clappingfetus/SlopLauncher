@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Game } from "../lib/types";
   import { activity } from "../lib/play-activity";
-  import { playTimeLabel } from "../lib/play-time";
+  import { currentRecords, playTimeLabel } from "../lib/play-time";
   import { RefreshCw } from "@lucide/svelte";
   let {
     game,
@@ -15,6 +15,14 @@
     onrefresh?: () => void;
   } = $props();
   let summary = $derived(activity(game));
+  const providerNames = {
+    gog: "GOG Galaxy",
+    epic: "Epic Games",
+    itch: "itch app",
+    retroarch: "RetroArch",
+    retroachievements: "RetroAchievements",
+  };
+  let recorded = $derived(currentRecords(game));
   let hasSteam = $derived(
     game.copies.some((c) => c.source === "steam") || !!summary?.steam,
   );
@@ -56,6 +64,17 @@
       </dl>
       <p>Time counts while the game’s own program runs. Some store launchers can’t be timed.</p>
     </div>
+    {#if recorded.length}<div class="activity-card">
+        <h3>Recorded elsewhere</h3>
+        <dl>
+          {#each recorded as r (r.copyId + r.provider)}
+            <div>
+              <dt>{providerNames[r.provider]}</dt>
+              <dd>{playTimeLabel(r.seconds / 60)}</dd>
+            </div>
+          {/each}
+        </dl>
+      </div>{/if}
     {#if hasSteam}<div class="activity-card">
         <h3>
           Steam {#if onrefresh}<button

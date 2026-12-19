@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveTheme, themes, themeProperties } from "./themes";
+import { applyTheme, resolveTheme, themes, themeProperties } from "./themes";
 
 function luminance(color: string) {
   const rgb = color
@@ -29,6 +29,23 @@ describe("color theme compatibility and legibility", () => {
       expect(resolveTheme(value).id).toBe("dark");
     expect(new Set(themes.map((theme) => theme.id)).size).toBe(themes.length);
   });
+  it("applies extra colors for multicolor themes and clears them afterwards", () => {
+    const style = new Map<string, string>();
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty: (key: string, value: string) => style.set(key, value),
+        removeProperty: (key: string) => style.delete(key),
+      },
+      ownerDocument: { querySelector: () => null },
+    } as unknown as HTMLElement;
+    applyTheme(root, "synthwave");
+    expect(root.dataset.multicolor).toBe("");
+    expect(style.get("--pop-3")).toBeDefined();
+    applyTheme(root, "dark");
+    expect(root.dataset.multicolor).toBeUndefined();
+    expect([...style.keys()].filter((key) => key.startsWith("--pop"))).toEqual([]);
+  });
   it("keeps small text and primary actions readable on each palette's surfaces", () => {
     for (const theme of themes) {
       const tokens = themeProperties(theme.id);
@@ -43,6 +60,13 @@ describe("color theme compatibility and legibility", () => {
         contrast(tokens["--on-accent"], tokens["--accent"]),
         `${theme.name}: primary button`,
       ).toBeGreaterThanOrEqual(4.5);
+      // Multicolor themes use their extra colors for small headings.
+      for (const pop of "pops" in theme ? theme.pops : [])
+        for (const surface of ["--bg", "--sidebar", "--surface"])
+          expect(
+            contrast(pop, tokens[surface]),
+            `${theme.name}: ${pop} on ${surface}`,
+          ).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

@@ -3,7 +3,7 @@ import {
   mergeSteamActivity,
   type ActivitySource,
 } from "./play-activity";
-import { consensusScore } from "./ratings";
+import { gameScore } from "./card-score";
 import type { AccountSource, Copy, Game, GameCollection, Source } from "./types";
 import { isCollectionFilter, type CollectionFilter } from "./collections";
 import { tagKey } from "./tags";
@@ -82,7 +82,7 @@ export function sortGames(
   const rank = sort.startsWith("hltb-")
     ? mainExtraHours
     : sort.startsWith("rating-")
-      ? consensusScore
+      ? (g: Game) => gameScore(g)
       : sort === "year"
         ? (g: Game) => releaseSpan(g)?.[0]
         : sort === "recent"
@@ -358,10 +358,11 @@ export function mergeOwnedLibrary(
     if (!found.metadataLocked && game.hero) found.hero = game.hero;
     if (!found.metadataLocked && !found.description && game.description)
       found.description = game.description;
-    if (!found.metadataLocked && game.releasedAt !== undefined) {
+    const dated = found.editedFields?.includes("releasedAt");
+    if (!found.metadataLocked && !dated && game.releasedAt !== undefined) {
       found.releasedAt = game.releasedAt;
       found.year = game.year ?? new Date(game.releasedAt).getUTCFullYear();
-    } else if (!found.metadataLocked && !found.year && game.year)
+    } else if (!found.metadataLocked && !dated && !found.year && game.year)
       found.year = game.year;
   };
   for (const game of incoming) {

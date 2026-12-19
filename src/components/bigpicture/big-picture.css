@@ -44,7 +44,7 @@
   .aurora {
     background:
       radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--accent) 26%, transparent), transparent),
-      radial-gradient(35% 40% at 85% 80%, color-mix(in srgb, var(--accent) 18%, transparent), transparent);
+      radial-gradient(35% 40% at 85% 80%, color-mix(in srgb, var(--pop-1, var(--accent)) 18%, transparent), transparent);
     animation: bp-aurora 16s ease-in-out infinite alternate;
   }
   header,

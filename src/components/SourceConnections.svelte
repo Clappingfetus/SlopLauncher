@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConfirmButton from "./ConfirmButton.svelte";
   import {
     ArrowRight,
     ArrowUpRight,
@@ -238,13 +239,14 @@
                   ? "Refreshing history…"
                   : "Refresh play history"}</button
               >{/if}
-            <button
-              class="text-button"
+            <ConfirmButton
+              label="Disconnect"
+              warning="This signs the account out on this PC. Your games stay."
               disabled={disabled ||
                 !canConnect ||
                 account.phase === "disconnecting"}
-              onclick={() => manager.disconnect(source)}>Disconnect</button
-            >
+              onconfirm={() => manager.disconnect(source)}
+            />
           {/if}
           {#if account.connected && !account.reconnectRequired}
             <button

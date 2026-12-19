@@ -40,7 +40,7 @@
   let stats = $derived(libraryStats(games, members, log, new Date(), showHidden));
   let peak = $derived(Math.max(1, ...stats.months.map((m) => m.hours)));
   const month = new Intl.DateTimeFormat(undefined, { month: "short" });
-  const statusNames = { completed: "Completed", playing: "Playing", "on-hold": "On hold", unplayed: "Not started" };
+  const statusNames = { completed: "Completed", playing: "Playing", "on-hold": "On hold", played: "Played, no status", unplayed: "Not started" };
   const hours = (value: number) => (value < 10 ? Math.round(value * 10) / 10 : Math.round(value));
 </script>
 
@@ -147,7 +147,7 @@
       </section>
       <section>
         <h2>Your ratings</h2>
-        {@render bars(stats.ratings.map((r) => ({ name: "★".repeat(r.stars), count: r.count })))}
+        {@render bars(stats.ratings.map((r) => ({ name: `★ ${r.stars}`, count: r.count })))}
       </section>
     </div>
   </div>
@@ -260,6 +260,9 @@
   }
   .on-hold {
     background: color-mix(in srgb, var(--accent) 35%, #555);
+  }
+  .played {
+    background: color-mix(in srgb, var(--accent) 18%, #666);
   }
   .unplayed {
     background: color-mix(in srgb, var(--dim) 35%, transparent);

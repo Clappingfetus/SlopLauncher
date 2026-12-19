@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConfirmButton from "./ConfirmButton.svelte";
   import { onDestroy } from "svelte";
   import ConnectionHelp from "./ConnectionHelp.svelte";
   import LaunchboxSettings from "./LaunchboxSettings.svelte";
@@ -157,11 +158,12 @@
           class="text-button"
           disabled={!!busy || !desktop || !status.steamGridDbConfigured}
           onclick={() => test("steamgriddb")}>Test connection</button
-        >{#if status.steamGridDbConfigured}<button
-            class="text-button"
+        >{#if status.steamGridDbConfigured}<ConfirmButton
+            label="Disconnect"
+            warning="This erases the saved key."
             disabled={!!busy}
-            onclick={() => save({ clearSteamGridDb: true })}>Disconnect</button
-          >{/if}
+            onconfirm={() => save({ clearSteamGridDb: true })}
+          />{/if}
       </div>
     </div>
   {/if}
@@ -201,11 +203,12 @@
           class="text-button"
           disabled={!!busy || !desktop || !status.igdbConfigured}
           onclick={() => test("igdb")}>Test connection</button
-        >{#if status.igdbConfigured}<button
-            class="text-button"
+        >{#if status.igdbConfigured}<ConfirmButton
+            label="Disconnect"
+            warning="This erases the saved key."
             disabled={!!busy}
-            onclick={() => save({ clearIgdb: true })}>Disconnect</button
-          >{/if}
+            onconfirm={() => save({ clearIgdb: true })}
+          />{/if}
       </div>
     </div>
   {/if}
@@ -276,12 +279,12 @@
           onclick={() => test("screenscraper")}
           >Test ScreenScraper connection</button
         >
-        {#if status.screenScraperConfigured}<button
-            class="text-button"
+        {#if status.screenScraperConfigured}<ConfirmButton
+            label="Disconnect ScreenScraper"
+            warning="This erases the saved key."
             disabled={!!busy}
-            onclick={() => save({ clearScreenScraper: true })}
-            >Disconnect ScreenScraper</button
-          >{/if}
+            onconfirm={() => save({ clearScreenScraper: true })}
+          />{/if}
       </div>
     </div>
   {/if}
@@ -332,12 +335,12 @@
           onclick={() => test("retroachievements")}
           >Test RetroAchievements connection</button
         >
-        {#if status.retroAchievementsConfigured}<button
-            class="text-button"
+        {#if status.retroAchievementsConfigured}<ConfirmButton
+            label="Disconnect RetroAchievements"
+            warning="This erases the saved key."
             disabled={!!busy}
-            onclick={() => save({ clearRetroAchievements: true })}
-            >Disconnect RetroAchievements</button
-          >{/if}
+            onconfirm={() => save({ clearRetroAchievements: true })}
+          />{/if}
       </div>
     </div>
   {/if}

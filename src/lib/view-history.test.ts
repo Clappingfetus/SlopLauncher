@@ -25,6 +25,6 @@ it("ignores repeats and skips removed games", () => {
   history.record(view("home"));
   history.record(view("home"));
   history.record(view("library", "gone"));
-  history.record(view("sources"));
+  history.record(view("settings"));
   expect(history.step(-1, (v) => v.gameId !== "gone")).toEqual(view("home"));
 });

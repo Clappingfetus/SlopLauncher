@@ -49,6 +49,8 @@ export interface Game {
   id: string;
   title: string;
   titleOverride?: boolean;
+  /** Fields typed in by hand, which automatic lookups leave alone. */
+  editedFields?: string[];
   storeMetadata?: StoreCatalogRecord[];
   /** Presentation only: ordered alternatives if a remote image fails. */
   artworkFallbacks?: Partial<Record<"cover" | "hero", string[]>>;
@@ -78,6 +80,7 @@ export interface Game {
   launcherActivity?: import("./play-activity").LauncherActivity;
   /** Sessions timed on this PC; written only by the desktop app. */
   trackedPlay?: import("./play-time").TrackedPlay;
+  sourcePlay?: import("./play-time").PlayRecord[];
   /** Duplicate-aware presentation only; native persistence retains raw histories. */
   activitySummary?: import("./play-activity").ActivitySummary;
   preferredCopy?: string;
@@ -254,6 +257,12 @@ export interface InterfaceExtras {
   separateRomVersions?: boolean;
   /** The Store leaves out games already in the library unless this is on. */
   storeShowOwned?: boolean;
+  /** Fade the box art of games that are not installed; on unless turned off. */
+  dimUninstalled?: boolean;
+  /** Webview zoom outside big picture; 1 when unset. */
+  textScale?: number;
+  /** Which games the Home, Library, Recently played, Favorites and collection views show. */
+  platformView?: "both" | "pc" | "emulated";
   startPage?: "home" | "library" | "last";
   lastView?: { page: "home" | "library"; filter: string };
   accent?: string;
@@ -333,10 +342,21 @@ export interface LibraryGroup {
   name: string;
   games: Game[];
 }
+/** A library search and its filters, saved as a live collection. */
+export interface SavedFilter {
+  query?: string;
+  tag?: string;
+  source?: string;
+  status?: string;
+  rating?: number;
+  installed?: boolean;
+  platform?: "pc" | "emulated";
+}
 export interface CollectionRule {
-  mode: Exclude<GroupMode, "none">;
+  mode: Exclude<GroupMode, "none"> | "filter";
   groupId: string;
   groups: SmartGroup[];
+  filter?: SavedFilter;
 }
 export interface GameCollection {
   rule?: CollectionRule;
@@ -388,7 +408,7 @@ export interface StoreMetadata {
   screenshots: string[];
 }
 export const defaultSettings: Settings = {
-  coverSize: 176,
+  coverSize: 210,
   theme: "dark",
   startInstalled: false,
   showHiddenGames: false,

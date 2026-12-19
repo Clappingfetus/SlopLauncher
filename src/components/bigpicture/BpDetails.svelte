@@ -98,7 +98,7 @@
         <div><dt>Main + Extras</dt><dd>{hours(hltb?.extraHours)}</dd></div>
         <div><dt>Achievements</dt><dd>{achievements?.progressAvailable ? `${unlocked} / ${achievements.items.length}` : "—"}</dd></div>
         <div><dt>Your progress</dt><dd>{statuses[game.status] ?? game.status}</dd></div>
-        <div><dt>Your rating</dt><dd class="stars">{game.userRating ? "★".repeat(game.userRating) : "—"}</dd></div>
+        <div><dt>Your rating</dt><dd class="stars">{game.userRating ? `★ ${game.userRating}/10` : "—"}</dd></div>
       </dl>
     </div>
   </header>

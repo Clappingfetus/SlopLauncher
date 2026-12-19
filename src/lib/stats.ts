@@ -1,6 +1,7 @@
 import type { Game } from "./types";
-import { playMinutes } from "./play-time";
+import { playMinutesAcross } from "./play-time";
 import { mainExtraHours } from "./game-facts";
+import { matchesProgress } from "./saved-filter";
 
 export interface PlayDay {
   gameId: string;
@@ -24,7 +25,7 @@ export function libraryStats(
     const all = members(game.id);
     const versions = all.length ? all : [game];
     for (const v of [game, ...versions]) owner.set(v.id, game);
-    const minutes = versions.reduce((sum, v) => sum + (playMinutes(v) ?? 0), 0);
+    const minutes = playMinutesAcross(versions) ?? 0;
     const shown = showHidden || minutes > 0 || versions.some((v) => !v.hidden);
     return shown ? [{ game, minutes }] : [];
   });
@@ -54,13 +55,14 @@ export function libraryStats(
   };
   return {
     total: rows.length,
-    statuses: (["completed", "playing", "on-hold", "unplayed"] as const).map((status) => ({
+    // A played game with no status set is not "Not started".
+    statuses: (["completed", "playing", "on-hold", "played", "unplayed"] as const).map((status) => ({
       status,
-      count: rows.filter((r) => r.game.status === status).length,
+      count: rows.filter((r) => matchesProgress(r.game.status, r.minutes, status)).length,
     })),
     sources: tally(rows.flatMap((r) => [...new Set((members(r.game.id).length ? members(r.game.id) : [r.game]).flatMap((g) => g.copies.map((c) => c.source)))])),
     genres: tally(rows.flatMap((r) => r.game.genres)).slice(0, 6),
-    ratings: [5, 4, 3, 2, 1].map((stars) => ({ stars, count: rows.filter((r) => r.game.userRating === stars).length })),
+    ratings: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((stars) => ({ stars, count: rows.filter((r) => r.game.userRating === stars).length })),
     totalMinutes: played.reduce((sum, r) => sum + r.minutes, 0),
     playedCount: played.length,
     completed: rows.filter((r) => r.game.status === "completed").length,

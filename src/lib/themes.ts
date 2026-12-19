@@ -152,6 +152,182 @@ export const themes = [
       "#0b2438",
     ],
   },
+  {
+    id: "crimson",
+    name: "Crimson",
+    mode: "dark",
+    colors: [
+      "#190f10",
+      "#201314",
+      "#2a191b",
+      "#3a2325",
+      "#503134",
+      "#f5e8e8",
+      "#c9aaac",
+      "#b8979a",
+      "#ff9d97",
+      "#3b1214",
+    ],
+  },
+  {
+    id: "gold",
+    name: "Gold",
+    mode: "dark",
+    colors: [
+      "#16140d",
+      "#1c1910",
+      "#262215",
+      "#352f1c",
+      "#4a4228",
+      "#f2eddc",
+      "#c0b693",
+      "#afa47f",
+      "#e8c862",
+      "#2f2605",
+    ],
+  },
+  {
+    id: "oled",
+    name: "Black",
+    mode: "dark",
+    colors: [
+      "#000000",
+      "#000000",
+      "#0d0d0e",
+      "#1a1a1c",
+      "#2b2b2f",
+      "#ededee",
+      "#a6a6ab",
+      "#919197",
+      "#f2f2f3",
+      "#0a0a0b",
+    ],
+  },
+  {
+    id: "lavender",
+    name: "Lavender",
+    mode: "light",
+    colors: [
+      "#f7f4fb",
+      "#eee9f6",
+      "#e8e1f2",
+      "#ddd3ec",
+      "#c7b9dd",
+      "#2e2540",
+      "#5d5175",
+      "#62567a",
+      "#6a46a8",
+      "#ffffff",
+    ],
+  },
+  {
+    id: "synthwave",
+    name: "Synthwave",
+    mode: "dark",
+    colors: [
+      "#140f2b",
+      "#1d1038",
+      "#231a45",
+      "#30255a",
+      "#483577",
+      "#f3ecff",
+      "#bdb0e0",
+      "#a99cce",
+      "#ff7ac8",
+      "#35082a",
+    ],
+    pops: ["#5ee7f2", "#ffd75e", "#b69cff"],
+  },
+  {
+    id: "aurora",
+    name: "Aurora",
+    mode: "dark",
+    colors: [
+      "#0a1420",
+      "#0c1b26",
+      "#122634",
+      "#1b3546",
+      "#2a4b60",
+      "#e6f4f4",
+      "#a6c3cc",
+      "#92b0ba",
+      "#6fe3a5",
+      "#06301c",
+    ],
+    pops: ["#b9a2ff", "#63c8ff", "#ff9ecb"],
+  },
+  {
+    id: "arcade",
+    name: "Arcade",
+    mode: "dark",
+    colors: [
+      "#101116",
+      "#14172a",
+      "#1b1e31",
+      "#272b44",
+      "#3b4064",
+      "#f1f1f7",
+      "#b2b4c8",
+      "#9da0b8",
+      "#ffd23f",
+      "#2b2100",
+    ],
+    pops: ["#ff7b7b", "#5cc8ff", "#6ee787"],
+  },
+  {
+    id: "sunset",
+    name: "Sunset",
+    mode: "dark",
+    colors: [
+      "#1c1022",
+      "#2a1228",
+      "#33192f",
+      "#472340",
+      "#633354",
+      "#fbeee8",
+      "#d2b0bd",
+      "#c09dab",
+      "#ffa25c",
+      "#3a1a02",
+    ],
+    pops: ["#ff7ea8", "#c39bff", "#ffd56b"],
+  },
+  {
+    id: "candy",
+    name: "Candy",
+    mode: "light",
+    colors: [
+      "#fff6f8",
+      "#e9f6f6",
+      "#fbeaf1",
+      "#f4dce8",
+      "#dfbed0",
+      "#33233a",
+      "#654d6d",
+      "#6a5371",
+      "#b0246f",
+      "#ffffff",
+    ],
+    pops: ["#0b6a72", "#9a4a0c", "#5b45b5"],
+  },
+  {
+    id: "daybreak",
+    name: "Daybreak",
+    mode: "light",
+    colors: [
+      "#fbf7ee",
+      "#eaf0fb",
+      "#f3ebdc",
+      "#e8dcc6",
+      "#cfc0a4",
+      "#25293a",
+      "#535a70",
+      "#585f75",
+      "#2a5bc0",
+      "#ffffff",
+    ],
+    pops: ["#a8432f", "#2f6b3c", "#7a4596"],
+  },
 ] as const;
 export type ThemeId = (typeof themes)[number]["id"];
 const tokens = [
@@ -194,6 +370,14 @@ export function applyTheme(root: HTMLElement, value: unknown, accent?: unknown) 
   const theme = resolveTheme(value);
   root.dataset.theme = theme.id;
   root.dataset.appearance = theme.mode;
+  // Multicolor themes carry extra colors; refresh.css keys off the attribute.
+  const pops = "pops" in theme ? theme.pops : undefined;
+  if (pops) root.dataset.multicolor = "";
+  else delete root.dataset.multicolor;
+  for (const index of [0, 1, 2]) {
+    if (pops) root.style.setProperty(`--pop-${index + 1}`, pops[index]);
+    else root.style.removeProperty(`--pop-${index + 1}`);
+  }
   for (const [key, color] of Object.entries({ ...themeProperties(theme.id), ...accentProperties(accent) }))
     root.style.setProperty(key, color);
   root.ownerDocument

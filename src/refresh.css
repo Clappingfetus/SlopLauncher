@@ -52,6 +52,41 @@
   border-bottom-color: var(--edge);
 }
 
+/* Multicolor themes: the extra colors go on the sidebar, headings and glow. */
+:root[data-multicolor] .workspace {
+  background:
+    radial-gradient(900px 340px at 18% -120px, color-mix(in srgb, var(--pop-1) 13%, transparent), transparent 70%),
+    radial-gradient(700px 300px at 100% -140px, color-mix(in srgb, var(--pop-2) 11%, transparent), transparent 70%),
+    var(--bg);
+}
+:root[data-multicolor] .sidebar {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pop-3) 12%, var(--sidebar)), var(--sidebar) 280px);
+}
+:root[data-multicolor] .brand-light {
+  color: var(--pop-1);
+}
+:root[data-multicolor] .nav-heading {
+  color: var(--pop-2);
+}
+:root[data-multicolor] :is(.primary-nav, .collection-nav, .source-nav) > button:nth-child(4n + 2) > svg {
+  color: var(--pop-1);
+}
+:root[data-multicolor] :is(.primary-nav, .collection-nav, .source-nav) > button:nth-child(4n + 3) > svg {
+  color: var(--pop-2);
+}
+:root[data-multicolor] :is(.primary-nav, .collection-nav, .source-nav) > button:nth-child(4n + 4) > svg {
+  color: var(--pop-3);
+}
+:root[data-multicolor] :is(.primary-nav, .collection-nav, .source-nav) > button:nth-child(4n + 1) > svg {
+  color: var(--accent);
+}
+:root[data-multicolor] .shelf-heading h2 {
+  color: var(--pop-1);
+}
+:root[data-multicolor] .page-eyebrow {
+  color: var(--pop-2);
+}
+
 /* Headings */
 :root h1,
 :root .shelf-heading h2 {
@@ -93,7 +128,7 @@
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 :root .cover-wrap:hover,
-:root .cover-wrap:focus-within {
+:root .cover-wrap:has(:focus-visible) {
   transform: translateY(-3px);
   box-shadow: var(--lift), 0 0 18px var(--tint);
 }
@@ -121,9 +156,6 @@
 :root .game-title {
   font-weight: 600;
   transition: color 0.14s;
-}
-:root .game-caption .installed-indicator {
-  color: color-mix(in srgb, var(--accent) 80%, var(--text));
 }
 
 /* Shelves */
@@ -270,14 +302,14 @@
     transition: none !important;
   }
   :root .cover-wrap:hover,
-  :root .cover-wrap:focus-within {
+  :root .cover-wrap:has(:focus-visible) {
     transform: none;
   }
 }
 
 /* The scrolling grid starts flush with its viewport, so a lift would be cut off. */
 :root .game-grid .cover-wrap:hover,
-:root .game-grid .cover-wrap:focus-within {
+:root .game-grid .cover-wrap:has(:focus-visible) {
   transform: none;
 }
 
@@ -430,6 +462,11 @@
   text-align: center;
   pointer-events: none;
 }
+/* Stay clear of the play button in the corner while it shows. */
+.cover-wrap:hover .card-play-state,
+.cover-wrap:has(:focus-visible) .card-play-state {
+  bottom: 46px;
+}
 .card-play-state:not(.running) {
   animation: launch-pulse 1s ease-in-out infinite alternate;
 }
@@ -549,4 +586,98 @@
     color: var(--accent);
     background: var(--tint);
   }
+}
+
+/* --- Interface audit fixes --- */
+
+/* Sidebar: collections and sources scroll apart, so neither pushes the other off. */
+:root .sidebar-library-nav {
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-library-nav > * {
+  flex-shrink: 0;
+}
+.sidebar-library-nav > .collection-nav {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-height: 56px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.collection-nav > button {
+  flex-shrink: 0;
+}
+/* Short windows keep every source on screen as a row of icons. */
+@media (max-height: 780px) and (min-width: 761px) {
+  .sidebar .source-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 0 5px 5px;
+  }
+  .sidebar .source-nav button {
+    width: auto;
+    padding: 5px 6px;
+  }
+  .sidebar .source-nav button > span:not(.store-icon) {
+    display: none;
+  }
+}
+
+/* A game without a background gets a slim header instead of an empty banner. */
+:root .detail-hero:has(.cover-fallback:not(.loading-art)) {
+  height: 76px;
+}
+.detail-hero .cover-fallback > * {
+  display: none;
+}
+.detail-hero:has(.cover-fallback:not(.loading-art)) + .details-content {
+  margin-top: -18px;
+}
+.detail-hero:has(.cover-fallback:not(.loading-art)) + .details-content .detail-identity {
+  padding-top: 24px;
+}
+
+/* Setting rows: the text gives way, never the buttons. */
+.setting-row > div:first-child {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.setting-row > .accent-control {
+  flex: none;
+}
+
+/* Screenshots are one strip, so ten of them do not bury the page. */
+:root .screenshot-grid {
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(190px, 38%, 300px);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: 3px 3px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.screenshot-grid button {
+  scroll-snap-align: start;
+}
+
+/* Filter row: one pill shape for every dropdown. */
+.expanded-filters select,
+.expanded-filters .tag-filter-control button {
+  border-radius: 999px;
+  min-height: 32px;
+  padding-inline: 12px;
+}
+.active-filters .plain-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Storage view lists. */
+.settings-panel .settings-group-body > ul {
+  max-width: 100%;
 }

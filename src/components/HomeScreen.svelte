@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from "./LoadError.svelte";
   import { onDestroy, tick } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import {
@@ -10,6 +11,8 @@
     Ellipsis,
   } from "@lucide/svelte";
   import HomeShelf from "./HomeShelf.svelte";
+  import PlatformSwitch from "./PlatformSwitch.svelte";
+  import type { PlatformView } from "../lib/platform-view";
   import {
     HOME_ROW_DRAG,
     moveHomeRow,
@@ -17,6 +20,8 @@
   } from "../lib/home";
   import type { Game } from "../lib/types";
   let {
+    platform,
+    onplatform,
     shelves,
     orderChanged,
     cardWidth,
@@ -26,6 +31,7 @@
     onorder,
     onbrowse,
     onretry,
+    onrestore,
     onopen,
     onfavorite,
     onhide,
@@ -37,6 +43,8 @@
     scrolls = new Map<string, number>(),
     onscroll,
   }: {
+    platform: PlatformView;
+    onplatform: (view: PlatformView) => void;
     shelves: Shelf[];
     orderChanged: boolean;
     cardWidth: number;
@@ -46,6 +54,7 @@
     onorder: (ids: string[]) => void;
     onbrowse: (id: string) => void;
     onretry: () => void;
+    onrestore?: () => void;
     onopen: (g: Game) => void;
     onfavorite: (g: Game) => void;
     onhide: (g: Game) => void;
@@ -113,6 +122,16 @@
     dragging = "";
     over = "";
   }
+  // A row is a taster; "View all" opens everything.
+  const SHELF_LIMIT = 80;
+  let rows = $derived(
+    new Map(
+      shelves.map((s) => [
+        s.id,
+        s.games.length > SHELF_LIMIT ? s.games.slice(0, SHELF_LIMIT) : s.games,
+      ]),
+    ),
+  );
   function jumpToShelf(select: HTMLSelectElement) {
     const section = page?.querySelector<HTMLElement>(
       `[data-home-shelf="${CSS.escape(select.value)}"]`,
@@ -140,6 +159,7 @@
       <h1>Home</h1>
     </div>
     <div>
+      {#if ready && !error}<PlatformSwitch value={platform} onchange={onplatform} />{/if}
       {#if ready && count && !error}
         <label class="shelf-jump sort-control">
           <select
@@ -148,7 +168,7 @@
           >
             <option value="" selected disabled>Jump to shelf</option>
             {#each shelves as shelf (shelf.id)}
-              <option value={shelf.id}>{shelf.title} ({shelf.games.length})</option>
+              <option value={shelf.id}>{shelf.title} ({rows.get(shelf.id)!.length})</option>
             {/each}
           </select><ChevronDown size={12} />
         </label>
@@ -181,12 +201,12 @@
     </div>
   </div>
   <span class="sr-only" role="status">{announcement}</span>
-  {#if error}<div class="home-empty">
-      <p role="alert">{error}</p>
-      <button class="primary-button" onclick={onretry}>Retry opening library</button>
-      <button class="secondary-button" onclick={onsources}>Manage sources</button>
-    </div>
+  {#if error}<LoadError detail={error} {onretry} {onrestore} />
   {:else if !ready}<div class="home-empty">Opening your library…</div>
+  {:else if !count && platform !== "both"}<div class="home-empty">
+      <h2>No {platform === "pc" ? "PC" : "emulated"} games yet</h2>
+      <button class="secondary-button" onclick={() => onplatform("both")}>Show all games</button>
+    </div>
   {:else if !count}<div class="home-empty">
       <h2>Your library is ready</h2>
       <p>Connect a source or add a game to fill your shelves.</p>
@@ -195,6 +215,7 @@
     </div>
   {:else}
     {#each shelves as shelf, index (shelf.id)}
+      {@const shown = rows.get(shelf.id)!}
       <section
         class="home-shelf"
         class:row-dragging={dragging === shelf.id}
@@ -260,7 +281,7 @@
                 }}
                 ondragend={finish}
                 ><GripVertical size={16} /><span>{shelf.title}</span></button
-              ><span class="shelf-count">{shelf.games.length}</span>
+              ><span class="shelf-count">{shown.length}</span>
             </h2>
             <p>{shelf.description}</p>
           </div>
@@ -277,13 +298,13 @@
               disabled={index === shelves.length - 1}
               onclick={(event) => move(shelf.id, shelves[index + 1].id, true, event.currentTarget)}
               ><ArrowDown size={13} /></button
-            ><button class="text-button" onclick={() => onbrowse(shelf.id)}
-              >View all<ArrowUpRight size={12} /></button
+            ><button class="text-button view-all" onclick={() => onbrowse(shelf.id)}
+              >View all{#if shelf.games.length > shown.length}<span aria-hidden="true">{shelf.games.length.toLocaleString()}</span>{/if}<ArrowUpRight size={15} /></button
             >
           </div>
         </div>
         {#if shelf.games.length && ((near.get(shelf.id) ?? index < 2) || focusedShelf === shelf.id)}<HomeShelf
-            games={shelf.games}
+            games={shown}
             {cardWidth}
             width={pageBox?.[0]?.inlineSize ?? 900}
             {draggable}
@@ -300,7 +321,7 @@
           <!-- Reserve the same scrollable width and height, including a scrollbar
                when present, so jumping and restoring deep rows keep their position. -->
           <div class="deferred-track" inert>
-            <div style:width={`${shelf.games.length * (cardWidth + 16) - 16}px`}
+            <div style:width={`${shown.length * (cardWidth + 16) - 16}px`}
               style:height={`${cardWidth * 1.5 + 52}px`}></div>
           </div>
         {:else}<div class="shelf-empty">
@@ -515,9 +536,15 @@
   @media (hover: none) {
     .row-move { opacity: 1; }
   }
-  .shelf-controls .text-button {
-    font-size: 11px;
+  .view-all span {
+    margin-left: 4px;
+  }
+  .shelf-controls .view-all {
+    font-size: 14px;
+    font-weight: 600;
     margin-left: 7px;
+    padding: 4px 6px;
+    white-space: nowrap;
   }
   .shelf-empty {
     padding: 23px;

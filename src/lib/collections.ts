@@ -1,6 +1,14 @@
-import type { Game, GameCollection, CollectionRule } from "./types";
+import type { Game, GameCollection, CollectionRule, GroupMode } from "./types";
 import { collectGroupMemberIds, groupOptions, validateGroups } from "./grouping";
+import { filterMembers, validateFilter } from "./saved-filter";
 export function validateCollectionRule(rule: CollectionRule): CollectionRule {
+  if (rule?.mode === "filter")
+    return {
+      mode: "filter",
+      groupId: "filter",
+      groups: [],
+      filter: validateFilter(rule.filter ?? {}),
+    };
   if (
     !rule ||
     rule.mode === ("none" as string) ||
@@ -25,6 +33,7 @@ export function collectionMembers(
 ): string[] {
   if (!collection.rule) return collection.gameIds;
   const { mode, groups, groupId } = collection.rule;
+  if (mode === "filter") return filterMembers(games, collection.rule.filter ?? {});
   const members: string[] = [];
   collectGroupMemberIds(games, mode, groups, now, new Map([[groupId, members]]));
   return members;
@@ -43,6 +52,8 @@ export function resolveCollections(
   const resolved = collections.map((collection) => {
     const { rule } = collection;
     if (!rule) return collection;
+    if (rule.mode === "filter")
+      return { ...collection, gameIds: filterMembers(games, rule.filter ?? {}) };
     const key = JSON.stringify([rule.mode, rule.groups]);
     let request = requests.get(key);
     if (!request) {
@@ -57,7 +68,7 @@ export function resolveCollections(
     return { ...collection, gameIds };
   });
   for (const { rule, members } of requests.values())
-    collectGroupMemberIds(games, rule.mode, rule.groups, now, members);
+    collectGroupMemberIds(games, rule.mode as GroupMode, rule.groups, now, members);
   return resolved;
 }
 export type CollectionFilter = `collection:${string}`;
@@ -105,6 +116,7 @@ export function saveCollection(
     existing.gameIds.every((id, index) => id === gameIds[index]) &&
     existing.rule?.mode === rule?.mode &&
     existing.rule?.groupId === rule?.groupId &&
+    JSON.stringify(existing.rule?.filter) === JSON.stringify(rule?.filter) &&
     JSON.stringify(existing.rule?.groups) === JSON.stringify(rule?.groups)
   ) {
     return collections;

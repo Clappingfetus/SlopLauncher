@@ -4,14 +4,14 @@
 </script>
 
 <span class="stars" role="group" aria-label="Your rating">
-  {#each [1, 2, 3, 4, 5] as star}
+  {#each [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as star}
     <button
       type="button"
-      aria-label={`Rate ${star} of 5`}
+      aria-label={`Rate ${star} of 10`}
       aria-pressed={value === star}
-      title={value === star ? "Clear your rating" : `${star} of 5`}
+      title={value === star ? "Clear your rating" : `${star} of 10`}
       onclick={() => onchange(value === star ? undefined : star)}
-      ><Star size={16} fill={star <= (value ?? 0) ? "currentColor" : "none"} /></button
+      ><Star size={14} fill={star <= (value ?? 0) ? "currentColor" : "none"} /></button
     >
   {/each}
 </span>
@@ -19,10 +19,10 @@
 <style>
   .stars {
     display: inline-flex;
-    gap: 2px;
+    gap: 1px;
   }
   button {
-    padding: 2px;
+    padding: 1px;
     color: var(--faint);
   }
   .stars:hover button,

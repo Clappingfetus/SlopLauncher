@@ -22,11 +22,16 @@
   let panel = $state<HTMLElement>();
   let searchInput = $state<HTMLInputElement>();
   let choices = $state<HTMLDivElement>();
+  // Automatic collections follow their rules, so they are listed, not ticked.
+  let manual = $derived(collections.filter((c) => !c.rule));
+  let automatic = $derived(
+    collections.filter((c) => c.rule && c.gameIds.includes(gameId)),
+  );
   let words = $derived(searchWords(query));
   let matches = $derived(
     words.length
-      ? collections.filter((c) => matchesSearch(searchText(c.name), words))
-      : collections,
+      ? manual.filter((c) => matchesSearch(searchText(c.name), words))
+      : manual,
   );
   let lastPage = $derived(Math.max(0, Math.ceil(matches.length / pageSize) - 1));
   let page = $derived(Math.min(requestedPage, lastPage));
@@ -60,7 +65,7 @@
     if (gameId !== currentGame || !panel?.isConnected) return;
     let index = matches.findIndex((collection) => collection.id === id);
     if (index < 0) {
-      index = collections.findIndex((collection) => collection.id === id);
+      index = manual.findIndex((collection) => collection.id === id);
       if (index < 0) return;
       query = "";
     }
@@ -80,8 +85,8 @@
   {#if disabled}<p class="field-hint">
       Collections are available in your own library.
     </p>
-  {:else if collections.length}
-    {#if collections.length > 8 || query}
+  {:else if manual.length}
+    {#if manual.length > 8 || query}
       <div class="library-search game-collection-search">
         <Search size={15} aria-hidden="true" />
         <input
@@ -115,7 +120,7 @@
           {:else if lastPage}
             {offset + 1}–{offset + shown.length} of {matches.length} collections
           {:else}
-            {matches.length} of {collections.length} collections
+            {matches.length} of {manual.length} collections
           {/if}
         </span>
         {#if lastPage}
@@ -137,22 +142,22 @@
       </div>
     {/if}
     {#if matches.length}<div class="game-collection-choices" bind:this={choices}>
-      {#each shown as collection (collection.id)}<label
-          class="collection-check"
-          title={collection.rule ? "Membership follows saved group rules" : undefined}
+      {#each shown as collection (collection.id)}<label class="collection-check"
           ><input
             type="checkbox"
             data-collection-id={collection.id}
             aria-label={`Add to ${collection.name}`}
             checked={collection.gameIds.includes(gameId)}
-            disabled={!!collection.rule}
             onchange={(e) => onchange(collection.id, e.currentTarget.checked)}
-          /><span>{collection.name}{collection.rule ? " · Live" : ""}</span
-          ></label
+          /><span>{collection.name}</span></label
         >{/each}
     </div>{/if}
   {:else}<p class="field-hint">
       Group games into your own folders. A game can belong to several
       collections.
+    </p>{/if}
+  {#if !disabled && automatic.length}<p class="field-hint">
+      Also in {automatic.map((c) => c.name).join(", ")} (added automatically by
+      {automatic.length === 1 ? "its" : "their"} rules).
     </p>{/if}
 </section>

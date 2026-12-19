@@ -13,6 +13,16 @@
   import ConsoleMatch from "./components/ConsoleMatch.svelte";
   import RomDropDialog from "./components/RomDropDialog.svelte";
   import EmulationHub from "./components/EmulationHub.svelte";
+  import PlatformSwitch from "./components/PlatformSwitch.svelte";
+  import ScrapeLog from "./components/ScrapeLog.svelte";
+  import { scrapeLog } from "./lib/scrape-log";
+  import { scoreRevision, setScoreReleases } from "./lib/card-score";
+  import {
+    hasPlatformSwitch,
+    onPlatform,
+    platformCopyMatcher,
+    type PlatformView,
+  } from "./lib/platform-view";
   import type { RomFolder } from "./lib/rom-folders";
   import SettingsRail from "./components/SettingsRail.svelte";
   import PlayActivity from "./components/PlayActivity.svelte";
@@ -40,6 +50,7 @@
     ArrowUpRight,
     Play,
     Download,
+    Settings as Cog,
     Settings2,
     ChartColumn,
     Tv,
@@ -50,6 +61,7 @@
     Gamepad2,
     Link2,
     HardDrive,
+    ScrollText,
     Image,
     Info,
     LoaderCircle,
@@ -65,6 +77,13 @@
   } from "@lucide/svelte";
   import Cover from "./components/Cover.svelte";
   import HomeScreen from "./components/HomeScreen.svelte";
+  import StoragePanel from "./components/StoragePanel.svelte";
+  import LoadError from "./components/LoadError.svelte";
+  import EditDetails from "./components/EditDetails.svelte";
+  import { detailPatch, keepEdits, type DetailDraft } from "./lib/edit-details";
+  import { matchesProgress, validateFilter } from "./lib/saved-filter";
+  import { playMinutesAcross } from "./lib/play-time";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import LaunchSplash from "./components/LaunchSplash.svelte";
   import QuickLauncher from "./components/QuickLauncher.svelte";
   import Shortcuts from "./components/Shortcuts.svelte";
@@ -109,6 +128,8 @@
   import GameLinks from "./components/GameLinks.svelte";
   import GameNews from "./components/GameNews.svelte";
   import StatsPage from "./components/StatsPage.svelte";
+  import type { PlayPatch } from "./lib/play-time";
+  import { needsRetroMatch, retroMatchDue, retroMatchId } from "./lib/retro-match";
   import StorePage from "./components/StorePage.svelte";
   import {
     ownedMatcher,
@@ -180,7 +201,8 @@
     type EmulatorProfile,
     type EmulatedGameInput,
   } from "./lib/emulation";
-  import { applyTheme, resolveTheme, type ThemeId } from "./lib/themes";
+  import { resolveTheme, type ThemeId } from "./lib/themes";
+  import { showLook } from "./lib/saved-look";
   import GameTags from "./components/GameTags.svelte";
   import OptionPicker from "./components/OptionPicker.svelte";
   import { libraryTags, tagKey, tagOptions } from "./lib/tags";
@@ -229,6 +251,7 @@
 
   let { showLaunchSplash = false }: { showLaunchSplash?: boolean } = $props();
   let launching = $state(untrack(() => showLaunchSplash));
+  let settingsLoaded = $state(false);
   let homeLibraryWidth = $state(900);
   let games = $state.raw<Game[]>([]),
     settings = $state<Settings>({ ...defaultSettings }),
@@ -315,16 +338,28 @@
     sort = $state("title"),
     scopedSort = $state("home-activity"),
     showFilters = $state(false);
-  type SettingsTab = "appearance" | "library" | "desktop" | "accounts" | "emulation";
+  type SettingsTab =
+    | "appearance"
+    | "library"
+    | "sources"
+    | "desktop"
+    | "storage"
+    | "accounts"
+    | "emulation"
+    | "activity";
   const settingsTabs = [
     { id: "appearance", label: "Appearance", icon: PaletteIcon },
     { id: "library", label: "Library", icon: Library },
+    { id: "sources", label: "Manage sources", icon: Link2 },
     { id: "desktop", label: "Desktop & data", icon: Monitor },
+    { id: "storage", label: "Storage", icon: HardDrive },
     { id: "accounts", label: "Accounts & keys", icon: KeyIcon },
     { id: "emulation", label: "Emulation", icon: Gamepad2 },
+    { id: "activity", label: "Activity log", icon: ScrollText },
   ] as const;
   let settingsTab = $state<SettingsTab>("appearance");
-  let page = $state<"home" | "library" | "sources" | "settings" | "setup" | "stats" | "store">(
+  const textScales = [0.9, 1, 1.1, 1.25, 1.4];
+  let page = $state<"home" | "library" | "settings" | "setup" | "stats" | "store">(
       "home",
     ),
     selectedId = $state<string | null>(null),
@@ -336,6 +371,7 @@
   let modal = $state<
       | "add"
       | "metadata"
+      | "edit"
       | "screenshot"
       | "remove"
       | "uninstall"
@@ -487,7 +523,8 @@
           undefined),
     shouldFetch: (g, p) =>
       p === "achievements" ||
-      p === "retroachievements" ||
+      (p === "retroachievements" &&
+        (selectedId === g.id || retroMatchDue(g))) ||
       p === "news" ||
       explicitMetadata(g, p) ||
       manualMetadata.allows(g, p) ||
@@ -495,7 +532,7 @@
     started: (g, p) => {
       if (
         p === "achievements" ||
-        p === "retroachievements" ||
+        (p === "retroachievements" && !needsRetroMatch(g)) ||
         p === "news" ||
         p === "wikipedia"
       )
@@ -521,16 +558,25 @@
     order: (provider) => gapProviderOrder[provider],
     onProgress: (progress) => (enrichmentProgress = progress),
     getGames: () => games,
-    fetch: (game, provider) =>
-      api.enrichProvider(
-        $state.snapshot(game),
-        provider,
-        provider === "achievements"
-          ? steamAchievementAccount?.revision
-          : provider === "retroachievements"
-            ? providers.revision
-            : undefined,
-      ),
+    fetch: async (game, provider) => {
+      const finish = scrapeLog.start(game, provider);
+      try {
+        const result = await api.enrichProvider(
+          $state.snapshot(game),
+          provider,
+          provider === "achievements"
+            ? steamAchievementAccount?.revision
+            : provider === "retroachievements"
+              ? providers.revision
+              : undefined,
+        );
+        finish(result);
+        return result;
+      } catch (e) {
+        finish({ status: "unavailable", message: "Provider temporarily unavailable." });
+        throw e;
+      }
+    },
     enabled: (provider, game) => {
       if (isLibraryResource(provider))
         return (
@@ -547,9 +593,12 @@
         return selectedId === game.id && game.copies.some((c) => c.source === "steam");
       if (provider === "retroachievements")
         return (
-          selectedId === game.id &&
           !!providers.retroAchievementsConfigured &&
-          preferredCopy(game)?.source === "emulated"
+          preferredCopy(game)?.source === "emulated" &&
+          (selectedId === game.id ||
+            (needsRetroMatch(game) &&
+              (settings.autoFillGaps !== false ||
+                manualMetadata.contains(game))))
         );
       if (provider === "achievements")
         return (
@@ -582,11 +631,17 @@
         provider === "achievements"
           ? (steamAchievementAccount?.revision ?? 0)
           : providers.revision;
-      scraped.stage(id, (game) =>
-        identity(game, provider, revision) === result.fingerprint
-          ? { ...game, enrichment: { ...game.enrichment, [provider]: result } }
-          : game,
-      );
+      let matched: number | undefined;
+      scraped.stage(id, (game) => {
+        if (identity(game, provider, revision) !== result.fingerprint)
+          return game;
+        if (provider === "retroachievements") matched = retroMatchId(result.data);
+        return { ...game, enrichment: { ...game.enrichment, [provider]: result } };
+      });
+      if (matched) {
+        scraped.flush();
+        saveRetroMatch(id, matched);
+      }
       // The open game page updates at once.
       if (id === selectedId || ratingDetailIds.has(id)) scraped.flush();
     },
@@ -652,7 +707,19 @@
   let presentedGames = $derived(
     basePresentedGames.map(versionsIndex.withPresentation),
   );
-  let scopedCopyMatcher = $derived(libraryCopyMatcher(filter, installedOnly, sourceFilter));
+  $effect(() => scoreRevision.set(providers.revision));
+  setScoreReleases((game) => versionsIndex.members(game.id));
+  let platformView = $derived<PlatformView>(settings.extras?.platformView ?? "both");
+  let libraryPlatform = $derived<PlatformView>(
+    hasPlatformSwitch(filter) ? platformView : "both",
+  );
+  // Installed and platform must be true of the same copy.
+  let scopedCopyMatcher = $derived.by(() => {
+    const base = libraryCopyMatcher(filter, installedOnly, sourceFilter);
+    const platform = platformCopyMatcher(libraryPlatform);
+    if (!platform) return base;
+    return base ? (copy: Game["copies"][number]) => base(copy) && platform(copy) : platform;
+  });
   let detailsCopyScopeId = $state<string | null>(null);
   let selectedVersions = $derived(
     selectedId ? versionsIndex.versions(selectedId) : [],
@@ -753,6 +820,31 @@
       return "";
     linkRetroAchievements(game.id, copy.id, found.gameId);
     return `Linked to ${found.title}.`;
+  }
+  // Hundreds of games can match in one scan, so each link is saved by itself.
+  function saveRetroMatch(gameId: string, set: number) {
+    const game = gameIndex.get(gameId);
+    const copy = game && preferredCopy(game);
+    const emulation = copy?.emulation;
+    if (!game || !copy || !emulation || !needsRetroMatch(game)) return;
+    const copies = game.copies.map((c) =>
+      c === copy
+        ? { ...copy, emulation: { ...emulation, retroAchievementsGameId: set } }
+        : c,
+    );
+    games = games.map((g) => (g.id === gameId ? { ...g, copies } : g));
+    if (demoMode || !api.desktop) return;
+    persistence = persistence
+      .catch(() => {})
+      .then(() =>
+        invoke<void>("link_retroachievements", {
+          gameId,
+          copyId: copy.id,
+          gamePath: emulation.gamePath,
+          set,
+        }),
+      )
+      .catch((e) => notify(`Could not save an achievement link: ${e}`, true));
   }
   function linkRetroAchievements(
     gameId: string,
@@ -906,7 +998,10 @@
     }
     if (filter === "emulated" && (systemFilter || kindFilter))
       scope = scope.filter((g) => inConsoleView(g, systemFilter, kindFilter));
-    if (statusFilter) scope = scope.filter((g) => g.status === statusFilter);
+    if (statusFilter)
+      scope = scope.filter((g) => matchesProgress(g.status, minutesOf(g), statusFilter));
+    if (libraryPlatform !== "both")
+      scope = scope.filter((g) => onPlatform(g, libraryPlatform));
     if (ratingFilter)
       scope = scope.filter((g) =>
         ratingFilter < 0 ? !g.userRating : (g.userRating ?? 0) >= ratingFilter,
@@ -975,16 +1070,33 @@
     }
     return lists;
   });
+  // Version groups stay on Home when any of their copies is on the chosen side.
+  let onHomePlatform = $derived((game: Game) =>
+    groupsVersions(settings)
+      ? versionsIndex.members(game.id).some((m) => onPlatform(m, platformView)) ||
+        onPlatform(game, platformView)
+      : onPlatform(game, platformView),
+  );
+  let shownHomeGames = $derived(
+    platformView === "both" ? homeGames : homeGames.filter(onHomePlatform),
+  );
+  let shownHomeCollectionGames = $derived(
+    platformView === "both"
+      ? homeCollectionGames
+      : new Map(
+          [...homeCollectionGames].map(([id, members]) => [id, members.filter(onHomePlatform)]),
+        ),
+  );
   let defaultHomeShelves = $derived(
     buildHomeShelves(
-      homeGames,
+      shownHomeGames,
       resolvedCollections,
       clockTime,
-      homeCollectionGames,
+      shownHomeCollectionGames,
     ),
   );
   let queue = $derived(settings.extras?.queue ?? []);
-  let queueShelf = $derived(queuedGames(queue, homeGames, (id) => versionsIndex.members(id)));
+  let queueShelf = $derived(queuedGames(queue, shownHomeGames, (id) => versionsIndex.members(id)));
   let homeShelves = $derived(
     orderHomeShelves(
       queueShelf.length
@@ -1027,7 +1139,19 @@
   let bigPictureView = $state<ReturnType<typeof BigPicture>>();
   let bigPictureShelves = $derived.by(() => {
     if (!bigPicture) return [];
-    const pick = (id: string) => homeShelves.find((s) => s.id === id);
+    const shelves =
+      platformView === "both"
+        ? homeShelves
+        : [
+            {
+              id: "queue",
+              title: "Play Next",
+              description: "Your lined-up games, in order",
+              games: queuedGames(queue, homeGames, (id) => versionsIndex.members(id)),
+            },
+            ...createHomeShelfBuilder()(homeGames, resolvedCollections, clockTime, homeCollectionGames),
+          ].filter((s) => s.id !== "queue" || s.games.length);
+    const pick = (id: string) => shelves.find((s) => s.id === id);
     const all = [...homeGames].sort((a, b) => shownTitle(a).localeCompare(shownTitle(b)));
     return [
       pick("queue"),
@@ -1173,9 +1297,110 @@
   }
   function editGameDetails(game: Game) {
     if (selectedId !== game.id) openGame(game);
-    metadataId = String(game.metadataId ?? "");
-    openModal("metadata");
+    openModal("edit");
   }
+  function saveDetails(before: DetailDraft, after: DetailDraft) {
+    const stored = selectedId ? gameIndex.get(selectedId) : undefined;
+    if (stored) {
+      const patch = detailPatch(stored, before, after);
+      if (Object.keys(patch).length) {
+        updateGame(stored.id, patch);
+        notify("Game details saved.");
+      }
+    }
+    closeModal();
+  }
+  function minutesOf(game: Game) {
+    const all = versionsIndex.members(game.id);
+    return playMinutesAcross(all.length ? all : [game]);
+  }
+  // Search can only say what it is not showing if it looks at hidden games too.
+  let hiddenMatches = $derived(
+    queryWords.length && filter !== "hidden" && !settings.showHiddenGames
+      ? matchGames(presentedGames.filter((g) => g.hidden), "all", query, false, "", [], true).length
+      : 0,
+  );
+  function showHiddenMatches() {
+    const current = query;
+    navigate("hidden");
+    query = current;
+    void tick().then(() => searchInput?.focus());
+  }
+  let canSaveFilter = $derived(
+    !demoMode &&
+      !homeShelfFilter &&
+      (filter === "all" || (sources as readonly string[]).includes(filter)) &&
+      !!(queryWords.length || tagFilter || sourceFilter || statusFilter || ratingFilter),
+  );
+  function saveFilterAsCollection() {
+    const source = sourceFilter || (filter === "all" ? "" : filter);
+    const name = [
+      query.trim(),
+      tagFilter ? activeTagLabel : "",
+      source ? sourceNames[source as Source] : "",
+      statusFilter ? progressNames[statusFilter] : "",
+      ratingFilter ? (ratingFilter < 0 ? "Not rated" : `${ratingFilter}+ stars`) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ")
+      .slice(0, 80);
+    collectionDraft = {
+      id: crypto.randomUUID(),
+      name,
+      gameIds: [],
+      rule: {
+        mode: "filter",
+        groupId: "filter",
+        groups: [],
+        filter: validateFilter({
+          query,
+          tag: tagFilter,
+          source,
+          status: statusFilter,
+          rating: ratingFilter,
+          installed: installedOnly,
+          platform: libraryPlatform === "both" ? undefined : libraryPlatform,
+        }),
+      },
+    };
+    openModal("collection");
+  }
+  const progressNames: Record<string, string> = {
+    unplayed: "Not started",
+    played: "Played, no status",
+    playing: "Playing",
+    "on-hold": "On hold",
+    completed: "Completed",
+  };
+  async function restoreFromFailure() {
+    if (busy || demoMode || !api.desktop) return;
+    busy = "backup";
+    try {
+      // The library never opened, so there is nothing to save over the backup.
+      const count = await invoke<number | null>("restore_backup");
+      if (count === null) return;
+      enrichmentQueue.clear();
+      scraped.clear();
+      await loadLibrary();
+      if (!loadError) notify(`Restored ${count} games from your backup.`);
+    } catch (e) {
+      notify(String(e), true);
+    } finally {
+      busy = "";
+    }
+  }
+  // Text size is the webview's own zoom, so menus and dialogs stay aligned.
+  // Big picture has its own size setting.
+  let textScale = $derived(
+    textScales.includes(settings.extras?.textScale ?? 1) ? (settings.extras?.textScale ?? 1) : 1,
+  );
+  $effect(() => {
+    const scale = bigPicture ? 1 : textScale;
+    if (!api.desktop) return;
+    void getCurrentWebview()
+      .setZoom(scale)
+      .catch(() => {});
+  });
   function editArtwork(game: Game, slot: "cover" | "hero" = "cover") {
     if (selectedId !== game.id) openGame(game);
     artworkSlot = slot;
@@ -2196,7 +2421,6 @@
       ? filtered[0]
       : undefined,
   );
-  let selectionToggle = $state<HTMLButtonElement>();
   let bulkGameAction = $state<HTMLSelectElement>();
   let selectionIds = $state.raw(new Set<string>());
   let selectionAnchor = "";
@@ -2207,7 +2431,6 @@
   function finishSelecting() {
     selectionMode = false;
     clearSelection();
-    selectionToggle?.focus();
   }
   function selectAllShown() {
     if (!filtered.length) return;
@@ -2222,8 +2445,7 @@
     return count;
   });
   let selectionHadGames = false;
-  // An empty selection is useful when mode first opens; after a game has been
-  // selected, clearing the final selection should return to normal browsing.
+  // Deselecting the final game returns to normal browsing.
   $effect(() => {
     if (!selectionMode) {
       selectionHadGames = false;
@@ -2589,9 +2811,8 @@
     }
   });
   function showSources() {
-    page = "sources";
-    selectedId = null;
-    window.history.replaceState({}, "");
+    settingsTab = "sources";
+    showSettings();
   }
   // A resource page belongs to the details view it was opened from. It closes
   // when that game goes away or is renamed, not when background metadata lands.
@@ -2843,7 +3064,9 @@
     if (!modal && dialog?.open) dialog.close();
   });
   $effect(() => {
-    applyTheme(document.documentElement, settings.theme, settings.extras?.accent);
+    // Until the library is read, keep the look restored at startup.
+    if (settingsLoaded)
+      showLook(document.documentElement, settings.theme, settings.extras?.accent);
   });
   $effect(() => {
     void filter;
@@ -2877,7 +3100,9 @@
     )
       return;
     const targets = games.filter(
-      (g) => missingFields(presentCached(g, providers.revision)).length > 0,
+      (g) =>
+        missingFields(presentCached(g, providers.revision)).length > 0 ||
+        (!!providers.retroAchievementsConfigured && needsRetroMatch(g)),
     );
     manualMetadata.start(targets);
     manualMetadataRevision++;
@@ -3246,14 +3471,14 @@
           : "No new games added"
       }`;
       scanSummary = { text: summary };
-      if (page !== "sources") notify(summary);
+      if (!(page === "settings" && settingsTab === "sources")) notify(summary);
       void refreshUninstalls(true);
       void refreshSteamHistory();
     } catch (e) {
       if (!current()) return;
       const text = e instanceof Error ? e.message : String(e);
       scanSummary = { text: `Scan failed. ${text}`, error: true };
-      if (page !== "sources") notify(scanSummary.text, true);
+      if (!(page === "settings" && settingsTab === "sources")) notify(scanSummary.text, true);
     } finally {
       if (epoch === libraryEpoch && !demoMode && !current()) {
         // Keep the interrupted scan queued. If the folder write is still
@@ -3341,7 +3566,7 @@
           : m.releasedAt,
       screenshots: m.screenshots,
     };
-    updateGame(g.id, patch);
+    updateGame(g.id, keepEdits(latest, patch));
     onApplied?.();
   }
   let historyRefreshing = $state(false),
@@ -3609,6 +3834,32 @@
       (e) => untrack(() => notify(`The tray icon could not be updated: ${e}`, true)),
     );
   });
+  // Read what launchers, RetroArch and RetroAchievements have recorded.
+  let playSyncing = false;
+  async function syncPlayTime() {
+    if (!api.desktop || !ready || demoMode || playSyncing) return;
+    playSyncing = true;
+    try {
+      const patches = await invoke<PlayPatch[]>("sync_play_time");
+      if (patches.length) {
+        const found = new Map(patches.map((p) => [p.gameId, p.records]));
+        games = games.map((g) => {
+          const sourcePlay = found.get(g.id);
+          return sourcePlay ? { ...g, sourcePlay } : g;
+        });
+      }
+    } catch (e) {
+      console.warn("Play time sync failed", e);
+    } finally {
+      playSyncing = false;
+    }
+  }
+  $effect(() => {
+    if (!api.desktop || !ready || demoMode) return;
+    untrack(() => void syncPlayTime());
+    const timer = setInterval(() => void syncPlayTime(), 30 * 60_000);
+    return () => clearInterval(timer);
+  });
   $effect(() => {
     if (!api.desktop) return;
     const stops = [
@@ -3616,6 +3867,8 @@
         "play-session",
         ({ payload }) => {
           setPlayState(payload.gameId, payload.running ? "running" : undefined);
+          // The emulator or launcher writes its own total as the game closes.
+          if (!payload.running) setTimeout(() => void syncPlayTime(), 5000);
           if (payload.trackedPlay)
             games = games.map((g) =>
               g.id === payload.gameId ? { ...g, trackedPlay: payload.trackedPlay } : g,
@@ -4044,6 +4297,7 @@
         ...library.settings,
         theme: resolveTheme(library.settings.theme).id,
       };
+      settingsLoaded = true;
       savedLibraryFolders = library.settings.libraryFolders ?? {};
       installedOnly = settings.startInstalled;
       sort = sortOptions.some(([id]) => id === settings.librarySort)
@@ -4097,7 +4351,7 @@
     } catch (e) {
       if (epoch !== libraryEpoch) return;
       loadError = String(e);
-      notify(`Library could not load: ${e}`, true);
+      notify("Your library could not open.", true);
     }
   }
   onMount(() => {
@@ -4206,17 +4460,28 @@
   />{/if}
 <div
   class="app-shell"
+  class:dim-uninstalled={settings.extras?.dimUninstalled !== false}
   inert={libraryMutation || launching}
   style:--sidebar-width={sidebarWidth === null
     ? undefined
     : `${sidebarWidth}px`}
 >
   <aside class="sidebar">
-    <button class="brand" onclick={showHome} aria-label="SlopLauncher Home"
-      ><span class="brand-mark"><AppLogo /></span><span
-        >slop<span class="brand-light">launcher</span></span
-      ></button
-    >
+    <div class="brand-row">
+      <button class="brand" onclick={showHome} aria-label="SlopLauncher Home"
+        ><span class="brand-mark"><AppLogo /></span><span
+          >slop<span class="brand-light">launcher</span></span
+        ></button
+      >
+      <button
+        class="brand-settings"
+        class:nav-active={page === "settings"}
+        aria-label="Settings"
+        title="Settings"
+        disabled={!ready}
+        onclick={showSettings}><Cog size={18} /></button
+      >
+    </div>
     <nav class="primary-nav" aria-label="Main navigation">
       <button class:nav-active={page === "home"} onclick={showHome}
         ><House size={19} /><span>Home</span></button
@@ -4344,14 +4609,6 @@
       <button class:nav-active={page === "stats"} disabled={!ready} onclick={showStats}
         ><ChartColumn size={17} />Stats</button
       >
-      <button class:nav-active={page === "sources"} onclick={showSources}
-        ><Link2 size={17} />Manage sources</button
-      >
-      <button
-        class:nav-active={page === "settings"}
-        disabled={!ready}
-        onclick={showSettings}><Settings2 size={17} />Settings</button
-      >
       <UpdateNotice version={appVersion} beforeinstall={flushWrites} />
     </div>
     <!-- A focusable separator is the standard keyboard-accessible splitter control. -->
@@ -4459,78 +4716,6 @@
         onemulators={saveEmulatorProfiles}
         onclose={showSources}
       />
-    {:else if page === "sources"}
-      <main class="sources-page">
-        <div class="sources-content">
-          <div class="sources-heading">
-            <div>
-              <h1>Manage sources</h1>
-              <p class="page-description">
-                Connect your accounts to bring your games together. Add library
-                folders to find games installed on other drives.
-              </p>
-            </div>
-            <button class="secondary-button" onclick={showSetup}
-              ><Sparkles size={15} />Setup wizard</button
-            >
-          </div>
-          {#if demoMode}<div class="inline-notice">
-              <FlaskConical size={17} /><span>You’re viewing sample games.</span
-              ><button onclick={toggleDemo}
-                >Use my library <ArrowUpRight size={14} /></button
-              >
-            </div>{/if}
-          <SourceConnections
-            {games}
-            accounts={accountStates}
-            manager={accountManager}
-            browsableSourceCounts={sourceCounts}
-            onbrowse={browseSource}
-            onSteamHistory={steamHistoryConnection === "connected"
-              ? () => void refreshSteamHistory(true)
-              : undefined}
-            steamHistoryBusy={historyRefreshing}
-            steamHistoryMessage={historyMessage}
-            disabled={demoMode || !!busy || !ready}
-            steamId={settings.steamId}
-            folders={settings.libraryFolders ?? {}}
-            onFoldersChange={changeFolders}
-          >
-            <section class="discovery-panel">
-              <HardDrive size={22} />
-              <div>
-                <h2>Already installed?</h2>
-                <p>
-                  Read local Steam, Epic, Amazon, GOG, and itch.io records
-                  without changing your game files.
-                </p>
-                <div role="status">
-                  {#if busy === "scan"}
-                    <p class="scan-summary">Scanning for installed games…</p>
-                  {:else if scanSummary}
-                    <p class="scan-summary" class:error={scanSummary.error}>
-                      {scanSummary.text}
-                    </p>
-                  {/if}
-                </div>
-              </div>
-              <button
-                class="secondary-button"
-                disabled={!!busy || demoMode || !api.desktop || !ready}
-                onclick={scan}
-                >{#if busy === "scan"}<LoaderCircle
-                    size={15}
-                    class="spin"
-                  />{:else}<RefreshCw size={15} />{/if}Scan installed games</button
-              >
-            </section>
-          </SourceConnections>
-          {#if scanMessages.length}<details class="scan-details">
-              <summary>Last import details</summary
-              >{#each scanMessages as message}<p>{message}</p>{/each}
-            </details>{/if}
-        </div>
-      </main>
     {:else if page === "stats"}
       <StatsPage
         games={[...collapsedBrowsable, ...presentedGames.filter((g) => g.hidden)]}
@@ -4590,13 +4775,30 @@
               <div><strong>SlopLauncher {appVersion}</strong><small>Stored on your PC</small></div>
             </div>
           </nav>
-          <div class="settings-content" class:no-rail={settingsTab === "emulation"}>
+          <div
+            class="settings-content"
+            class:no-rail={settingsTab === "sources" || settingsTab === "emulation" || settingsTab === "storage" || settingsTab === "activity"}
+          >
            <div class="settings-main">
             {#if settingsTab === "appearance"}
               <section class="settings-panel" aria-label="Appearance">
                 <header class="settings-panel-head"><h2>Appearance</h2><p>Make the launcher look and feel the way you like.</p></header>
                 <div class="settings-group"><div class="settings-group-head"><h3>Theme</h3><p>Pick a look. Your accent color works with any theme.</p></div><div class="settings-group-body">
 <ThemePicker value={settings.theme} onchange={setTheme} />
+              <div class="setting-row">
+                <div>
+                  <strong>Text size</strong>
+                  <p>Scales everything outside big picture, which has its own setting.</p>
+                </div>
+                <select
+                  aria-label="Text size"
+                  value={textScale}
+                  onchange={(event) => setExtras({ textScale: Number(event.currentTarget.value) })}
+                  >{#each textScales as scale}<option value={scale}
+                      >{Math.round(scale * 100)}%</option
+                    >{/each}</select
+                >
+              </div>
               <div class="setting-row">
                 <div>
                   <strong>Accent color</strong>
@@ -4617,6 +4819,18 @@
               </div>
 </div></div>
                 <div class="settings-group"><div class="settings-group-head"><h3>Library view</h3><p>How games are laid out.</p></div><div class="settings-group-body">
+              <div class="setting-row">
+                <div>
+                  <strong>Dim games that are not installed</strong>
+                  <p>Fade their box art. Hovering a cover shows it in full.</p>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Dim games that are not installed"
+                  checked={settings.extras?.dimUninstalled !== false}
+                  onchange={(event) => setExtras({ dimUninstalled: event.currentTarget.checked })}
+                />
+              </div>
               <div class="setting-row">
                 <div>
                   <strong>Compact library</strong>
@@ -4893,6 +5107,65 @@
               </div>
 </div></div>
               </section>
+            {:else if settingsTab === "sources"}
+              <section class="sources-page" aria-label="Manage sources">
+                <header class="settings-panel-head"><h2>Manage sources</h2><p>Connect your accounts to bring your games together. Add library folders to find games installed on other drives.</p></header>
+                {#if demoMode}<div class="inline-notice">
+                    <FlaskConical size={17} /><span>You’re viewing sample games.</span
+                    ><button onclick={toggleDemo}
+                      >Use my library <ArrowUpRight size={14} /></button
+                    >
+                  </div>{/if}
+                <SourceConnections
+                  {games}
+                  accounts={accountStates}
+                  manager={accountManager}
+                  browsableSourceCounts={sourceCounts}
+                  onbrowse={browseSource}
+                  onSteamHistory={steamHistoryConnection === "connected"
+                    ? () => void refreshSteamHistory(true)
+                    : undefined}
+                  steamHistoryBusy={historyRefreshing}
+                  steamHistoryMessage={historyMessage}
+                  disabled={demoMode || !!busy || !ready}
+                  steamId={settings.steamId}
+                  folders={settings.libraryFolders ?? {}}
+                  onFoldersChange={changeFolders}
+                >
+                  <section class="discovery-panel">
+                    <HardDrive size={22} />
+                    <div>
+                      <h2>Already installed?</h2>
+                      <p>
+                        Read local Steam, Epic, Amazon, GOG, and itch.io records
+                        without changing your game files.
+                      </p>
+                      <div role="status">
+                        {#if busy === "scan"}
+                          <p class="scan-summary">Scanning for installed games…</p>
+                        {:else if scanSummary}
+                          <p class="scan-summary" class:error={scanSummary.error}>
+                            {scanSummary.text}
+                          </p>
+                        {/if}
+                      </div>
+                    </div>
+                    <button
+                      class="secondary-button"
+                      disabled={!!busy || demoMode || !api.desktop || !ready}
+                      onclick={scan}
+                      >{#if busy === "scan"}<LoaderCircle
+                          size={15}
+                          class="spin"
+                        />{:else}<RefreshCw size={15} />{/if}Scan installed games</button
+                    >
+                  </section>
+                </SourceConnections>
+                {#if scanMessages.length}<details class="scan-details">
+                    <summary>Last import details</summary
+                    >{#each scanMessages as message}<p>{message}</p>{/each}
+                  </details>{/if}
+              </section>
             {:else if settingsTab === "accounts"}
               <section class="settings-panel" aria-label="Accounts and keys">
                 <header class="settings-panel-head"><h2>Accounts & keys</h2><p>Optional connections that add artwork, ratings and achievements. Keys are stored securely on this PC.</p></header>
@@ -4900,6 +5173,27 @@
               status={providers}
               onchange={(status) => (providers = status)}
             />
+              </section>
+            {:else if settingsTab === "storage"}
+              <section class="settings-panel" aria-label="Storage">
+                <header class="settings-panel-head"><h2>Storage</h2><p>What your installed games take up on each drive.</p></header>
+                <StoragePanel
+                  {games}
+                  desktop={api.desktop && !demoMode}
+                  onopen={(game) => {
+                    page = "library";
+                    openGame(game);
+                  }}
+                />
+              </section>
+            {:else if settingsTab === "activity"}
+              <section class="settings-panel" aria-label="Activity log">
+                <header class="settings-panel-head"><h2>Activity log</h2><p>Each lookup SlopLauncher sends to a metadata service, as it happens.</p></header>
+                <ScrapeLog
+                  queued={enrichmentProgress.queued}
+                  onscan={scanMissingMetadata}
+                  disabled={demoMode || !ready || enrichmentProgress.running + enrichmentProgress.queued > 0}
+                />
               </section>
             {:else}
               <section class="settings-panel" aria-label="Emulation">
@@ -4918,7 +5212,7 @@
               </section>
             {/if}
            </div>
-           {#if settingsTab !== "emulation"}<aside class="settings-rail" aria-label="Details">
+           {#if settingsTab === "appearance" || settingsTab === "library" || settingsTab === "desktop" || settingsTab === "accounts"}<aside class="settings-rail" aria-label="Details">
               <SettingsRail
                 tab={settingsTab}
                 games={presentedGames}
@@ -5086,10 +5380,7 @@
                     : () => editCollection(undefined, selected!.id)}
                   copyId={copy?.id}
                   browseUnavailable={browseUnavailable(selected)}
-                  ondetails={() => {
-                    metadataId = String(selected?.metadataId ?? "");
-                    openModal("metadata");
-                  }}
+                  ondetails={() => openModal("edit")}
                   onbrowse={() => void browseGameFiles(selected!)}
                   browseLabel={preferredCopy(selected)?.emulation ? "Show ROM in Folder" : undefined}
                   banishLabel={emulatedOnly(selected) ? "Never Add This File Again…" : undefined}
@@ -5118,10 +5409,7 @@
                   <h2>About the game</h2>
                   <button
                     class="text-button"
-                    onclick={() => {
-                      metadataId = String(selected?.metadataId ?? "");
-                      openModal("metadata");
-                    }}>Edit details <ArrowUpRight size={13} /></button
+                    onclick={() => openModal("edit")}>Edit details <ArrowUpRight size={13} /></button
                   >
                 </div>
                 <p>
@@ -5156,6 +5444,17 @@
                       >{/each}
                   </div>
                 </section>{/if}
+              <CatalogScores
+                reviewPages={!usesCatalogScores(selected)}
+                game={selected}
+                versions={versionsIndex.members(selected.id)}
+                revision={providers.revision}
+                heading={usesCatalogScores(selected) ? "Review scores" : "More review scores"}
+                onmatch={() => {
+                  metadataId = String(selected?.metadataId ?? "");
+                  openModal("metadata");
+                }}
+              />
               <PlayActivity
                 game={selected}
                 refreshing={historyRefreshing}
@@ -5198,25 +5497,6 @@
                   )}
                 />
               {/key}
-              {#if !usesCatalogScores(selected)}
-                <ReviewRatings
-                  game={selected}
-                  onmatch={() => {
-                    metadataId = String(selected?.metadataId ?? "");
-                    openModal("metadata");
-                  }}
-                />
-              {/if}
-              <CatalogScores
-                game={selected}
-                versions={versionsIndex.members(selected.id)}
-                revision={providers.revision}
-                heading={usesCatalogScores(selected) ? "Review scores" : "More review scores"}
-                onmatch={() => {
-                  metadataId = String(selected?.metadataId ?? "");
-                  openModal("metadata");
-                }}
-              />
               {#key selected.id}
                 <GameTags
                   tags={selected.tags ?? []}
@@ -5268,13 +5548,16 @@
                     updateGame(selected!.id, {
                       status: e.currentTarget.value as Game["status"],
                     })}
-                  ><option value="unplayed">Not started</option><option
+                  ><option value="unplayed"
+                    >{minutesOf(selected) ? "Played (no status)" : "Not started"}</option
+                  ><option
                     value="playing">Playing</option
                   ><option value="completed">Completed</option><option
                     value="on-hold">On hold</option
                   ></select
                 ></label
               >
+              <ReviewRatings game={selected} revision={providers.revision} />
               <div class="fact">
                 <span>Your rating</span><StarRating
                   value={selected.userRating}
@@ -5345,6 +5628,8 @@
         <div class="library-viewport" bind:clientWidth={homeLibraryWidth}></div>
       </div>
       <HomeScreen
+        platform={platformView}
+        onplatform={(platformView) => setExtras({ platformView })}
         onretry={() => void loadLibrary()}
         shelves={homeShelves}
         orderChanged={homeOrderChanged}
@@ -5361,6 +5646,7 @@
         })()}
         {ready}
         error={loadError}
+        onrestore={api.desktop && !demoMode ? () => void restoreFromFailure() : undefined}
         draggable={!demoMode}
         onorder={saveHomeOrder}
         onbrowse={browseHomeShelf}
@@ -5411,6 +5697,11 @@
                 onclick={searchFullLibrary}
                 ><X size={13} />Show full library</button
               >{/if}
+            {#if hiddenMatches && filtered.length}<button
+                class="text-button collection-edit-button"
+                onclick={showHiddenMatches}
+                >{hiddenMatches} hidden {hiddenMatches === 1 ? "game matches" : "games match"}: show</button
+              >{/if}
             {#if activeCollection}<button
                 class="text-button collection-edit-button"
                 onclick={() => editCollection(activeCollection)}
@@ -5419,8 +5710,13 @@
             </div>
           </div>
         </div>
+        <div class="library-controls">
         <div class="library-toolbar">
           <div class="filter-pills" class:recent-filter-pills={filter === "recent"}>
+            {#if hasPlatformSwitch(filter)}<PlatformSwitch
+                value={platformView}
+                onchange={(platformView) => setExtras({ platformView })}
+              />{/if}
             <button
               class:chosen={!installedOnly}
               aria-pressed={!installedOnly}
@@ -5457,21 +5753,7 @@
             {/if}
           </div>
           <div class="library-layout-controls">
-            <button
-              class="text-button"
-              title="Open a random installed game from this view"
-              disabled={!filtered.length}
-              onclick={pickForMe}>Pick for me</button
-            >
-            {#if !demoMode}<button
-                class="text-button"
-                bind:this={selectionToggle}
-                aria-pressed={selectionMode}
-                onclick={() => {
-                  if (selectionMode) finishSelecting();
-                  else selectionMode = true;
-                }}>{selectionMode ? "Done selecting" : "Select games"}</button
-              >{/if}
+
             <label class="sort-control"
               ><span>Group by</span><select
                 aria-label="Group library"
@@ -5512,6 +5794,24 @@
                   >{/each}</select
               ><ChevronDown size={12} />
             </div>
+            {#if filter === "emulated" && emulatedSystems.length}
+              <!-- Narrow windows swap the system chips for two dropdowns. -->
+              <label class="sort-control narrow-system"
+                ><span>System</span><select aria-label="Filter by system" bind:value={systemFilter}
+                  ><option value="">All systems</option
+                  >{#each emulatedSystems as system (system.id)}<option value={system.id}
+                      >{system.name} ({system.count})</option
+                    >{/each}</select
+                ><ChevronDown size={12} /></label
+              ><label class="sort-control narrow-system"
+                ><span>Version</span><select aria-label="Filter by version" bind:value={kindFilter}
+                  ><option value="">All versions</option
+                  >{#each Object.entries(romKindNames) as [value, label]}<option {value}
+                      >{label}</option
+                    >{/each}</select
+                ><ChevronDown size={12} /></label
+              >
+            {/if}
           </div>
         </div>
         {#if filter === "emulated" && emulatedSystems.length}<div
@@ -5536,6 +5836,7 @@
                 >{/each}</select
             >
           </div>{/if}
+        </div>
         {#if showFilters}<div class="expanded-filters">
             <label
               >Source<select
@@ -5551,14 +5852,15 @@
               >Progress<select aria-label="Filter by progress" bind:value={statusFilter}
                 ><option value="">Any progress</option><option value="playing">Playing</option
                 ><option value="on-hold">On hold</option><option value="unplayed">Not started</option
+                ><option value="played">Played, no status</option
                 ><option value="completed">Completed</option></select
               ></label
             >
             <label
               >Your rating<select aria-label="Filter by your rating" bind:value={ratingFilter}
-                ><option value={0}>Any</option><option value={5}>5 stars</option><option
-                  value={4}>4 stars and up</option
-                ><option value={3}>3 stars and up</option><option value={-1}>Not rated</option
+                ><option value={0}>Any</option><option value={10}>10 stars</option><option
+                  value={8}>8 stars and up</option
+                ><option value={6}>6 stars and up</option><option value={-1}>Not rated</option
                 ></select
               ></label
             >
@@ -5587,18 +5889,10 @@
                     (settings.comfortableLibrary ? 1 : 0.75),
                 )}px</span
               ></label
-            >{#if tagFilter || sourceFilter || statusFilter || ratingFilter || activitySource !== "all"}<button
-                class="text-button"
-                onclick={() => {
-                  tagFilter = "";
-                  sourceFilter = "";
-                  statusFilter = "";
-    ratingFilter = 0;
-                  activitySource = "all";
-                }}>Clear filters<X size={13} /></button
-              >{/if}
+            >
           </div>
-        {:else if sourceFilter || tagFilter || statusFilter || ratingFilter}
+        {/if}
+        {#if sourceFilter || tagFilter || statusFilter || ratingFilter || activitySource !== "all" || canSaveFilter}
           {#snippet activeFilter(label: string, value: string, clear: () => void)}
             <button
               aria-label={`Remove ${label.toLowerCase()} filter: ${value}`}
@@ -5619,10 +5913,19 @@
               {@render activeFilter("Your rating", ratingFilter < 0 ? "Not rated" : `${ratingFilter}+ stars`, () => (ratingFilter = 0))}
             {/if}
             {#if statusFilter}
-              {@render activeFilter("Progress", statusFilter === "unplayed" ? "Not started" : statusFilter === "on-hold" ? "On hold" : statusFilter === "playing" ? "Playing" : "Completed", () => (statusFilter = ""))}
+              {@render activeFilter("Progress", progressNames[statusFilter], () => (statusFilter = ""))}
             {/if}
             {#if tagFilter}
               {@render activeFilter("Tag", activeTagLabel, () => (tagFilter = ""))}
+            {/if}
+            {#if activitySource !== "all"}
+              {@render activeFilter("History", activitySource === "steam" ? "Steam only" : "SlopLauncher only", () => (activitySource = "all"))}
+            {/if}
+            {#if sourceFilter || tagFilter || statusFilter || ratingFilter || activitySource !== "all"}
+              <button class="plain-chip" aria-label="Clear filters" onclick={clearLibraryFilters}>Clear all</button>
+            {/if}
+            {#if canSaveFilter}
+              <button class="plain-chip" onclick={saveFilterAsCollection}><Sparkles size={13} />Save as smart collection</button>
             {/if}
           </div>
         {/if}
@@ -5699,17 +6002,11 @@
               >
             </div>
           </div>{/if}
-        {#if loadError}<div class="empty-state" role="alert">
-            <Info size={28} />
-            <h2>Your library could not open</h2>
-            <p>
-              Your saved data has been kept. Retry opening it before making
-              changes.
-            </p>
-            <button class="primary-button" onclick={() => void loadLibrary()}
-              >Retry opening library</button
-            >
-          </div>
+        {#if loadError}<LoadError
+            detail={loadError}
+            onretry={() => void loadLibrary()}
+            onrestore={api.desktop && !demoMode ? () => void restoreFromFailure() : undefined}
+          />
         {:else if !ready}<div class="empty-state">
             <LoaderCircle size={28} class="spin" />
             <h2>Opening your library</h2>
@@ -5738,6 +6035,10 @@
                     ? "No matching games"
                     : "Your library is ready"}
             </h2>
+            {#if hiddenMatches}<p>
+                {hiddenMatches} hidden {hiddenMatches === 1 ? "game matches" : "games match"} this search.
+              </p>
+              <button class="primary-button" onclick={showHiddenMatches}>Show hidden matches</button>{/if}
             <p>
               {filter === "hidden"
                 ? hiddenCount
@@ -5753,9 +6054,7 @@
                   : games.length && !query && !hasViewFilters && filter !== "all"
                     ? "Browse the full library to find another game."
                   : games.length
-                    ? hiddenCount && !settings.showHiddenGames
-                      ? "Try another search or enable Show hidden games in Settings."
-                      : query && hasViewFilters
+                    ? query && hasViewFilters
                         ? "Try another search or clear the filters for this view."
                         : query
                           ? "Try a different title, tag, or genre."
@@ -5810,7 +6109,7 @@
                   class="secondary-button"
                   onclick={clearLibrarySearch}>Clear search</button
                 >{/if}
-              {#if filter !== "hidden" && hiddenCount && !settings.showHiddenGames}<button
+              {#if filter !== "hidden" && hiddenCount && !settings.showHiddenGames && !hiddenMatches}<button
                   class="text-button"
                   onclick={showSettings}>Show hidden games in Settings</button
                 >{/if}
@@ -5885,14 +6184,12 @@
     {/if}
     {#if ready && !demoMode && api.desktop}
       <EnrichmentStatus
-        onrefresh={scanMissingMetadata}
         progress={enrichmentProgress}
         syncing={accountStates
           .filter((a) => a.phase === "syncing")
           .map((a) => a.source)}
         downloads={artworkDownloads}
         catalog={$artworkCatalogState}
-        enabled={settings.autoFillGaps !== false}
       />
     {/if}
   </div>
@@ -5902,7 +6199,20 @@
   <GameMenu
     gameId={contextGame.id}
     batchCount={contextActionIds.length}
-    actions={contextMenu.slot ? [] : menuActions(contextGame)}
+    actions={contextMenu.slot
+      ? []
+      : [
+          ...menuActions(contextGame),
+          ...(page === "library" && !selectedId && !demoMode
+            ? [
+                {
+                  id: "select",
+                  label: selectionIds.has(contextGame.id) ? "Deselect" : "Select",
+                  run: () => selectGame(contextGame!, new MouseEvent("click")),
+                },
+              ]
+            : []),
+        ]}
     onbanish={demoMode ? undefined : () => requestBanish(contextActionIds)}
     onfavorite={contextActionIds.length > 1
       ? () => bulkFlag(contextActionIds, "favorite", true)
@@ -6004,7 +6314,9 @@
             ? "Banish games"
             : modal === "add"
               ? "Add a game"
-              : modal === "metadata"
+              : modal === "edit"
+                ? "Edit details"
+                : modal === "metadata"
                 ? "Game details"
                 : modal === "uninstall"
                   ? "Uninstall game"
@@ -6225,6 +6537,17 @@
           onsetup={() => showSettings()}
         />
       {/key}
+    {:else if modal === "edit" && selected}{#key selected.id}<EditDetails
+          game={selected}
+          onsave={saveDetails}
+          onartwork={(slot) => {
+            const game = selected;
+            closeModal();
+            if (game) editArtwork(game, slot);
+          }}
+          onmatch={() => openModal("metadata")}
+          oncancel={closeModal}
+        />{/key}
     {:else if modal === "metadata"}<form
         onsubmit={(event) => {
           event.preventDefault();

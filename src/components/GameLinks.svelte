@@ -65,7 +65,13 @@
         icon: Store,
         url: links.store,
       },
-      { name: "Nexus Mods", label: "Mods", icon: Puzzle, url: links.nexus },
+      // Nexus lists mods for PC releases, not for an emulated copy.
+      {
+        name: "Nexus Mods",
+        label: "Mods",
+        icon: Puzzle,
+        url: emulatedOnly(game) ? undefined : links.nexus,
+      },
       {
         name: "RetroAchievements",
         label: "Achievements",

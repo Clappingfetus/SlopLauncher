@@ -231,3 +231,45 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[derive(serde::Serialize)]
+pub struct DriveSpace {
+    drive: String,
+    total: u64,
+    free: u64,
+}
+
+/// Capacity of drives named like "C:". Ones that cannot be read are left out.
+#[tauri::command]
+pub async fn drive_space(drives: Vec<String>) -> Result<Vec<DriveSpace>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        drives
+            .into_iter()
+            .take(26)
+            .filter_map(|drive| {
+                let bytes = drive.as_bytes();
+                if bytes.len() != 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+                    return None;
+                }
+                space_of(&drive).map(|(total, free)| DriveSpace { drive, total, free })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn space_of(drive: &str) -> Option<(u64, u64)> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(Some(0)).collect();
+    let (mut free, mut total) = (0u64, 0u64);
+    // SAFETY: the path is null terminated and both outputs outlive the call.
+    let ok = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    (ok != 0).then_some((total, free))
+}
+
+#[cfg(not(windows))]
+fn space_of(_drive: &str) -> Option<(u64, u64)> {
+    None
+}

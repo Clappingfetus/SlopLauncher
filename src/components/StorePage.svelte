@@ -1,5 +1,17 @@
+<script module lang="ts">
+  // Kept while the app runs, so coming back to the Store shows it at once.
+  const savedFeeds = new Map<string, import("../lib/store-feed").StoreFeed>();
+  const savedRecommendations = new Map<
+    string,
+    import("../lib/store-feed").StoreGame[]
+  >();
+  const feedKey = (genres: string[], filter: { mode: string; price: string }) =>
+    `${genres.join("+")}|${filter.mode}|${filter.price}`;
+</script>
+
 <script lang="ts">
-  import { RotateCw, Search, Tag, X } from "@lucide/svelte";
+  import { untrack } from "svelte";
+  import { ChevronDown, ChevronUp, RotateCw, Search, Tag, X } from "@lucide/svelte";
   import { sourceIcons } from "../lib/source-icons";
   import type { Source } from "../lib/types";
   import {
@@ -18,6 +30,7 @@
     recentlyReleased,
     stillUpcoming,
     storefronts,
+    takePartial,
     storeKey,
     storePage,
     type Genre,
@@ -59,21 +72,39 @@
   const PAGE = 30;
   let limits = $state<Record<string, number>>({});
 
-  async function load(value: Genre[], within: StoreFilter, refresh = false) {
+  async function load(value: Genre[], within: StoreFilter, force = false) {
     const current = ++request;
+    const key = feedKey(value, within);
+    const show = (next: StoreFeed) => {
+      feed = next;
+      savedFeeds.set(key, next);
+    };
+    // Saved at once, so that leaving and coming back keeps what has arrived.
+    const early = (next: StoreFeed) => {
+      const kept = takePartial(savedFeeds.get(key) ?? null, next);
+      savedFeeds.set(key, kept);
+      if (current === request) feed = kept;
+    };
     loading = true;
     error = "";
     try {
-      let next = await storeFeed(value, within, refresh);
+      let next = await storeFeed(value, within, force, force, early);
       if (current !== request) return;
-      feed = next;
+      show(next);
       // A saved copy shows at once, then is replaced if it was due.
       if (next.stale) {
-        next = await storeFeed(value, within, true);
-        if (current === request) feed = next;
+        next = await storeFeed(value, within, true, false, early);
+        if (current === request) show(next);
       }
     } catch (cause) {
-      if (current === request) error = String(cause);
+      if (current !== request) return;
+      error = String(cause);
+      // What did arrive stays; the sections still waiting stop waiting.
+      if (feed?.loading) {
+        savedFeeds.delete(key);
+        feed = { ...feed, loading: false };
+        error = `Some lists could not load. ${error}`;
+      }
     } finally {
       if (current === request) loading = false;
     }
@@ -81,7 +112,7 @@
   $effect(() => {
     const value = [...genres];
     const within = filter;
-    feed = null;
+    feed = savedFeeds.get(feedKey(value, within)) ?? null;
     limits = {};
     if (desktop) void load(value, within);
   });
@@ -94,6 +125,7 @@
       preferred,
     );
 
+  let allGenres = $state(false);
   let picked = $derived(genres.filter((id) => id !== "all"));
   let tooMany = $state(false);
   // Right-click adds a genre to the ones chosen, or takes it away again.
@@ -135,26 +167,49 @@
   let recommended = $state.raw<StoreGame[] | null>(null);
   let recommendedError = $state("");
   let recommendRequest = 0;
-  async function recommend(ids: string, refresh = false) {
+  let recommendedFor = "";
+  async function recommend(key: string, force = false) {
     const current = ++recommendRequest;
+    recommendedFor = key;
     recommendedError = "";
     try {
-      const next = await storeRecommendations(
-        ids.split(",").map(Number),
-        filter,
-        refresh,
-      );
-      if (current === recommendRequest) recommended = next;
+      const ids = played.split(",").map(Number);
+      const within = filter;
+      const show = (games: StoreGame[]) => {
+        recommended = games;
+        savedRecommendations.set(key, games);
+      };
+      let next = await storeRecommendations(ids, within, force, force);
+      if (current !== recommendRequest) return;
+      show(next.games);
+      // Saved picks show at once, then are replaced if they were due.
+      if (next.stale) {
+        next = await storeRecommendations(ids, within, true, false);
+        if (current === recommendRequest) show(next.games);
+      }
     } catch (cause) {
-      if (current === recommendRequest) recommendedError = String(cause);
+      if (current !== recommendRequest) return;
+      recommendedError = String(cause);
+      recommendedFor = "";
     }
   }
+  // Only asked for while the row is on the page: it costs a dozen requests.
+  let recommending = $derived(
+    desktop &&
+      !!played &&
+      !query.trim() &&
+      genres.length === 1 &&
+      genres[0] === "all",
+  );
+  let recommendKey = $derived(`${played}|${filter.mode}|${filter.price}`);
   $effect(() => {
-    const ids = played;
-    filter;
-    recommended = null;
-    recommendRequest++;
-    if (ids && desktop) void recommend(ids);
+    const key = recommendKey;
+    if (!recommending) return;
+    untrack(() => {
+      if (key === recommendedFor) return;
+      recommended = savedRecommendations.get(key) ?? null;
+      void recommend(key);
+    });
   });
 
   // Results arrive after a pause in typing; a newer search replaces an older one.
@@ -171,6 +226,7 @@
     const current = ++searchRequest;
     results = null;
     searchError = "";
+    untrack(() => delete limits["Search results"]);
     if (!value || !desktop) return;
     const timer = setTimeout(async () => {
       try {
@@ -183,14 +239,30 @@
     return () => clearTimeout(timer);
   });
   let hiddenOwned = $derived(
-    !showOwned && results ? results.filter((game) => owned(game)).length : 0,
+    !showOwned && results
+      ? dedupeStores(results, preferred).filter((game) => owned(game)).length
+      : 0,
   );
+
+  const NONE: StoreFeed = {
+    fetchedAt: 0,
+    trending: [],
+    released: [],
+    rated: [],
+    upcoming: [],
+    stale: false,
+    loading: true,
+  };
+  // The lists on the page: empty ones to begin with, while they are read.
+  let lists = $derived(feed ?? (desktop && loading ? NONE : null));
+  const waiting = (games: StoreGame[]) => !!lists?.loading && !games.length;
 
   let sections = $derived(
     term && desktop
       ? [
           {
             title: "Search results",
+            busy: !results && !searchError,
             empty: searchError
               ? searchError
               : !results
@@ -201,7 +273,7 @@
             games: visible(results ?? []),
           },
         ]
-      : feed
+      : lists
       ? [
           // Recommendations draw on every genre, so they sit with "All".
           ...(played && genres.length === 1 && genres[0] === "all"
@@ -209,6 +281,7 @@
                 {
                   title: "Recommended",
                   note: "Based on recently played games",
+                  busy: !recommended && !recommendedError,
                   empty: recommendedError
                     ? recommendedError
                     : recommended
@@ -218,39 +291,92 @@
                 },
               ]
             : []),
-          {
-            title: "Trending",
-            empty: "Nothing is trending here right now.",
-            games: visible(feed.trending),
-          },
-          {
-            title: "New releases",
-            empty: "No popular releases here in the last few months.",
-            games: visible(recentlyReleased(feed.released, Date.now())),
-          },
-          {
-            title: "Top rated",
-            empty: "No rated games here yet.",
-            games: visible(feed.rated),
-          },
-          {
-            title: "Coming soon",
-            empty: "No upcoming games listed right now.",
-            games: visible(stillUpcoming(feed.upcoming, Date.now())),
-          },
+          ...(
+            [
+              [
+                "Trending",
+                "Nothing is trending here right now.",
+                visible(lists.trending),
+              ],
+              [
+                "New releases",
+                "No popular releases here in the last few months.",
+                visible(recentlyReleased(lists.released, Date.now())),
+              ],
+              ["Top rated", "No rated games here yet.", visible(lists.rated)],
+              [
+                "Coming soon",
+                "No upcoming games listed right now.",
+                visible(stillUpcoming(lists.upcoming, Date.now())),
+              ],
+            ] as const
+          ).map(([title, empty, games]) => ({
+            title,
+            busy: waiting(games),
+            empty: waiting(games) ? "" : empty,
+            games,
+          })),
         ]
       : [],
   );
   // Games without portrait art show the wide listing image, uncropped.
   function fallback(event: Event, game: StoreGame) {
     const image = event.currentTarget as HTMLImageElement;
-    if (image.src === game.image) return;
+    // Neither picture loads: a plain card beats a broken-image mark.
+    if (image.src === game.image) {
+      image.style.visibility = "hidden";
+      return;
+    }
     image.src = game.image;
     image.classList.add("wide");
   }
 </script>
 
+{#snippet placeholders()}<div class="store-grid" aria-hidden="true">
+    {#each { length: 12 } as _}<div class="store-card placeholder">
+        <span class="art"></span><span class="line"></span><span
+          class="line short"
+        ></span>
+      </div>{/each}
+  </div>{/snippet}
+
 <main class="store-page" aria-labelledby="store-title">
+  <div class="store-head">
+    <h1 id="store-title">Store</h1>
+    <div class="store-build-slot">
+      {#if building}
+        {@const percent = Math.round((building.done / Math.max(building.total, 1)) * 100)}
+        <div
+          class="store-building"
+          role="status"
+          style:--p={Math.max(0.04, building.done / Math.max(building.total, 1))}
+        >
+          <span class="building-bars" aria-hidden="true"
+            ><i></i><i></i><i></i><i></i></span
+          >
+          <span class="building-title">Building your storefront</span>
+          <div
+            class="building-track"
+            role="progressbar"
+            aria-label="Building your storefront"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={percent}
+          >
+            <span class="building-reveal"
+              ><span class="building-colors"></span></span
+            >
+            <span class="building-sparkrail"
+              ><span class="building-spark"></span></span
+            >
+          </div>
+          <span class="building-step"
+            >{building.done} of {building.total}<b>{percent}%</b></span
+          >
+        </div>
+      {/if}
+    </div>
+  </div>
   <div class="store-fronts" role="group" aria-label="Browse a storefront">
     {#each storefronts as store (store.id)}<button
         data-store={store.id}
@@ -265,40 +391,6 @@
         <span>{store.name}</span>
       </button>{/each}
   </div>
-  <div class="store-build-slot">
-    {#if building}
-      {@const percent = Math.round((building.done / Math.max(building.total, 1)) * 100)}
-      <div
-        class="store-building"
-        role="status"
-        style:--p={Math.max(0.04, building.done / Math.max(building.total, 1))}
-      >
-        <span class="building-bars" aria-hidden="true"
-          ><i></i><i></i><i></i><i></i></span
-        >
-        <span class="building-title">Building your storefront</span>
-        <div
-          class="building-track"
-          role="progressbar"
-          aria-label="Building your storefront"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow={percent}
-        >
-          <span class="building-reveal"
-            ><span class="building-colors"></span></span
-          >
-          <span class="building-sparkrail"
-            ><span class="building-spark"></span></span
-          >
-        </div>
-        <span class="building-step"
-          >{building.done} of {building.total}<b>{percent}%</b></span
-        >
-      </div>
-    {/if}
-  </div>
-  <h1 id="store-title">Store</h1>
   <div class="store-searchrow">
     <div class="store-search">
       <Search size={15} />
@@ -317,12 +409,22 @@
       />
     </div>
     <span class="store-hint" id="genre-hint"
-      >Right-click (or Ctrl-click) genres to pick several. Games that match the
-      most of them are listed first.</span
+      >Right-click or Ctrl-click a genre to add more than one.</span
     >
   </div>
   <div class="store-toolbar">
-    <div class="genres" role="group" aria-label="Genre">
+    <!-- One row until asked for; focusing a hidden genre opens the rest. -->
+    <div
+      class="genres"
+      class:collapsed={!allGenres}
+      role="group"
+      aria-label="Genre"
+      onfocusin={(event) => {
+        const target = event.target as HTMLElement;
+        const row = event.currentTarget as HTMLElement;
+        if (target.offsetTop - row.offsetTop >= row.clientHeight) allGenres = true;
+      }}
+    >
       {#each genreList as [id, label] (id)}<button
           class:active={genres.includes(id)}
           aria-pressed={genres.includes(id)}
@@ -337,6 +439,14 @@
           }}>{label}</button
         >{/each}
     </div>
+    <button
+      class="text-button more-genres"
+      aria-expanded={allGenres}
+      onclick={() => (allGenres = !allGenres)}
+      >{allGenres ? "Fewer genres" : "More genres"}{#if allGenres}<ChevronUp
+          size={13}
+        />{:else}<ChevronDown size={13} />{/if}</button
+    >
     {#if desktop}<div class="store-tools">{#if picked.length}<button
           class="text-button clear-genres"
           onclick={() => (genres = ["all"])}
@@ -350,32 +460,18 @@
         disabled={loading}
         onclick={() => {
           void load(genres, filter, true);
-          if (played) void recommend(played, true);
+          if (recommending) void recommend(recommendKey, true);
         }}
         ><RotateCw size={15} class={loading ? "spin" : ""} /></button
       ></div>{/if}
   </div>
 
   {#if picked.length > 1}<p class="store-note genre-note">
-      Showing {genreNames(picked).join(" + ")}. Games that match more of these
-      genres are listed first.
+      Showing {genreNames(picked).join(" + ")}, best matches first.
     </p>{/if}
   {#if tooMany}<p class="store-note" role="alert">
       You can pick up to {MOST_GENRES} genres at once.
     </p>{/if}
-
-  {#if !desktop}
-    <p class="store-note">Open the desktop app to see what is new on Steam.</p>
-  {:else if error || feed?.warning}
-    <p class="store-note" role="alert">
-      {feed ? `Showing the last saved list. ${feed.warning ?? error}` : error}
-      <button class="text-button" onclick={() => load(genres, filter, true)}
-        >Try again</button
-      >
-    </p>
-  {:else if loading && !feed}
-    <p class="store-note" role="status">Loading games…</p>
-  {/if}
 
   {#if desktop}<div class="store-filters">
       <div class="segments" role="group" aria-label="Players">
@@ -393,6 +489,29 @@
           >{/each}
       </div>
     </div>{/if}
+  {#if !desktop}
+    <p class="store-note">Open the desktop app to see what is new on Steam.</p>
+  {:else if error && !feed && !term}
+    <div class="store-failed" role="alert">
+      <h2>The store lists could not load</h2>
+      <p>{error}</p>
+      <button class="secondary-button" onclick={() => load(genres, filter, true)}
+        >Try again</button
+      >
+    </div>
+  {:else if error || feed?.warning}
+    <p class="store-note" role="alert">
+      {!feed || error.startsWith("Some lists")
+        ? error
+        : `Showing the last saved list. ${feed.warning ?? error}`}
+      <button class="text-button" onclick={() => load(genres, filter, true)}
+        >Try again</button
+      >
+    </p>
+  {:else if loading && lists?.loading && !term}
+    <p class="store-note" role="status">Loading games…</p>
+  {/if}
+
   {#if sections.length}<div class="store-bar">
       <div class="store-jump" role="group" aria-label="Store sections" class:hidden={!!term}>
         {#each sections as section (section.title)}<button
@@ -437,6 +556,7 @@
                 src={game.cover ?? game.image}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 onerror={(event) => fallback(event, game)}
               />
               <span class="store-title">
@@ -470,6 +590,13 @@
               (limits[section.title] = (limits[section.title] ?? PAGE) + PAGE)}
             >Show more ({section.games.length - (limits[section.title] ?? PAGE)} left)</button
           >{/if}
+      {:else if "busy" in section && section.busy}{#if section.empty}<p
+            class="store-note"
+            role="status"
+          >
+            {section.empty}
+          </p>{/if}
+        {@render placeholders()}
       {:else}<p class="store-note">
           {filtered && !term && !("note" in section)
             ? "No games here match these filters."
@@ -477,7 +604,7 @@
         </p>{/if}
     </section>
   {/each}
-  {#if feed}<p class="store-source">
+  {#if feed && !feed.loading}<p class="store-source">
       Lists and prices from Steam, GOG and Epic Games (US), updated {new Date(
         feed.fetchedAt,
       ).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.
@@ -516,12 +643,18 @@
     box-shadow: 0 6px 24px color-mix(in srgb, var(--gog) 22%, transparent);
     overflow: hidden;
   }
-  /* The space is always kept, so the page never moves when the bar comes or goes. */
-  .store-build-slot {
-    width: 100%;
-    max-width: 928px;
+  /* The bar shares the title's row, so nothing moves when it comes or goes. */
+  .store-head {
+    display: flex;
+    align-items: center;
+    gap: 24px;
     height: 34px;
-    margin: 0 auto 12px;
+    margin-bottom: 14px;
+  }
+  .store-build-slot {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
   }
   .building-title {
     font-size: 12.5px;
@@ -722,6 +855,33 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  .genres:not(.collapsed) {
+    flex: 1 1 0;
+    min-width: 0;
+    max-height: max(120px, 30vh);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .genres.collapsed {
+    flex: 1 1 0;
+    min-width: 0;
+    max-height: 26px;
+    overflow: hidden;
+  }
+  .genres.collapsed button {
+    height: 26px;
+  }
+  .genres.collapsed button.active {
+    order: -1;
+  }
+  .more-genres {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-height: 26px;
+    white-space: nowrap;
+  }
   .store-fronts {
     display: flex;
     justify-content: center;
@@ -897,7 +1057,84 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    margin-top: 10px;
+    margin-top: 2px;
+    /* Stays in reach down a long list; the offset undoes the page's padding. */
+    position: sticky;
+    top: -20px;
+    z-index: 2;
+    padding-block: 10px;
+    background: var(--bg);
+  }
+  .store-grid,
+  section {
+    scroll-margin-top: 40px;
+  }
+  .store-card {
+    scroll-margin-top: 44px;
+  }
+  .store-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin-top: 48px;
+    text-align: center;
+  }
+  .store-failed h2,
+  .store-failed p {
+    margin: 0;
+  }
+  .store-failed p {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .store-card.placeholder {
+    gap: 8px;
+    cursor: default;
+  }
+  .store-card.placeholder:hover {
+    border-color: var(--line);
+  }
+  .placeholder .art {
+    aspect-ratio: 2 / 3;
+  }
+  .placeholder .art,
+  .placeholder .line {
+    background: color-mix(in srgb, var(--muted) 14%, transparent);
+  }
+  .placeholder .line {
+    height: 10px;
+    margin-inline: 9px;
+    border-radius: 4px;
+  }
+  .placeholder .line.short {
+    width: 45%;
+  }
+  :global(html.motion) .placeholder span {
+    animation: placeholder-fade 1.4s ease-in-out infinite;
+  }
+  @keyframes placeholder-fade {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  /* A short window keeps the storefronts to one low row, so games show. */
+  @media (max-height: 760px) {
+    .store-fronts button {
+      flex-direction: row;
+      justify-content: center;
+      padding: 6px 8px;
+    }
+    .front-icon {
+      flex: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+    }
+    .front-icon img {
+      width: 20px;
+      height: 20px;
+    }
   }
   .store-jump {
     display: flex;
@@ -917,7 +1154,7 @@
   }
   h2 {
     font-size: 15px;
-    margin: 18px 0 10px;
+    margin: 10px 0 10px;
   }
   .store-grid {
     display: grid;

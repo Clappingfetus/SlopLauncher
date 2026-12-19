@@ -79,6 +79,24 @@ fn apply(db: &mut Connection, mut backup: Backup) -> Result<usize, String> {
     Ok(count)
 }
 
+/// A library that cannot be read is renamed, never deleted, and a fresh one
+/// takes its place so the backup has somewhere to go.
+fn set_aside(db: &mut Connection, dir: &Path, stamp: u64) -> Result<(), String> {
+    let path = dir.join("library.sqlite3");
+    // The damaged file has to be closed before Windows lets it move.
+    *db = Connection::open_in_memory().map_err(err)?;
+    let moved = ["", "-wal", "-shm"].iter().try_for_each(|suffix| {
+        let from = dir.join(format!("library.sqlite3{suffix}"));
+        if !from.exists() {
+            return Ok(());
+        }
+        std::fs::rename(&from, dir.join(format!("library-damaged-{stamp}.sqlite3{suffix}")))
+            .map_err(err)
+    });
+    *db = crate::db_open(&path)?;
+    moved
+}
+
 #[tauri::command]
 pub async fn export_backup(app: tauri::AppHandle) -> Result<Option<usize>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -116,8 +134,13 @@ pub async fn restore_backup(app: tauri::AppHandle) -> Result<Option<usize>, Stri
         std::fs::create_dir_all(&folder).map_err(err)?;
         let state = app.state::<AppState>();
         let mut db = state.db.lock().map_err(err)?;
-        // A copy of what is about to change, in case the wrong file was picked.
-        write(&db, &folder.join(format!("before-restore-{}.json", now())))?;
+        if read_library(&db).is_ok() {
+            // A copy of what is about to change, in case the wrong file was picked.
+            write(&db, &folder.join(format!("before-restore-{}.json", now())))?;
+        } else {
+            let dir = app.path().app_data_dir().map_err(err)?;
+            set_aside(&mut db, &dir, now())?;
+        }
         apply(&mut db, backup).map(Some)
     })
     .await
@@ -130,6 +153,21 @@ mod tests {
 
     fn game(id: &str, notes: &str, seconds: u64) -> crate::Game {
         serde_json::from_value(serde_json::json!({"id":id,"title":id,"copies":[],"genres":[],"screenshots":[],"favorite":false,"status":"unplayed","notes":notes,"addedAt":1,"userRating":4,"trackedPlay":{"totalSeconds":seconds,"sessionCount":1,"lastSessionAt":1}})).unwrap()
+    }
+
+    #[test]
+    fn an_unreadable_library_is_set_aside_not_deleted() {
+        let dir = std::env::temp_dir().join(format!("slop-recover-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("library.sqlite3");
+        let mut db = crate::db_open(&path).unwrap();
+        db.execute("INSERT INTO games(id,data)VALUES('bad','not json')", []).unwrap();
+        assert!(read_library(&db).is_err());
+        set_aside(&mut db, &dir, 7).unwrap();
+        assert!(read_library(&db).unwrap().games.is_empty());
+        assert!(dir.join("library-damaged-7.sqlite3").exists());
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

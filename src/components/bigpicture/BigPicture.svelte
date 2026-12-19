@@ -229,8 +229,8 @@
   function rateSheet(game: Game) {
     openSheet({
       title: `Rate ${game.title}`,
-      options: [5, 4, 3, 2, 1, 0].map((n) => ({
-        label: n ? "★".repeat(n) : "No rating",
+      options: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => ({
+        label: n ? `★ ${n}/10` : "No rating",
         on: (game.userRating ?? 0) === n,
         run: () => actions.rate(game.id, n || undefined),
       })),
@@ -559,7 +559,7 @@
                         <span>{preferredCopy(spotlight)?.installed ? "Installed" : "Not installed"}</span>
                         {#if spotlight.year}<span>{spotlight.year}</span>{/if}
                         {#if playMinutes(spotlight)}<span>{playTimeLabel(playMinutes(spotlight)!)} played</span>{/if}
-                        {#if spotlight.userRating}<span class="accent">{"★".repeat(spotlight.userRating)}</span>{/if}
+                        {#if spotlight.userRating}<span class="accent">★ {spotlight.userRating}/10</span>{/if}
                         {#each spotlight.genres.slice(0, 3) as genre}<span class="chip">{genre}</span>{/each}
                       </p>
                       {#if spotlight.description}<p class="description">{spotlight.description}</p>{/if}
