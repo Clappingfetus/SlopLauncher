@@ -12,6 +12,7 @@
   import { playStates } from "../../lib/play-state";
   import { focusItem, moveWithin } from "../../lib/bp-nav";
   import { createAmbience } from "../../lib/ambient";
+  import { resolveTabs, tabDefs, toPrefs, renameTab, type BpTab } from "../../lib/bp-tabs";
   import AppLogo from "../AppLogo.svelte";
   import Cover from "../Cover.svelte";
   import StatsPage from "../StatsPage.svelte";
@@ -21,7 +22,6 @@
   import Opening from "./Opening.svelte";
   import "./big-picture.css";
 
-  type Tab = "home" | "library" | "search" | "stats" | "settings";
   type Sheet = { title: string; options: { label: string; on?: boolean; run: () => void; keep?: boolean }[] };
 
   let {
@@ -70,13 +70,6 @@
     };
   } = $props();
 
-  const tabs: [Tab, string][] = [
-    ["home", "Home"],
-    ["library", "Library"],
-    ["search", "Search"],
-    ["stats", "Stats"],
-    ["settings", "Settings"],
-  ];
   const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
 
   let extras = $derived(settings.extras ?? {});
@@ -87,7 +80,13 @@
   let intro = $state(untrack(() => !calm && prefs.opening !== false));
   let root = $state<HTMLDivElement>();
   let screenNode = $state<HTMLDivElement>();
-  let tab = $state<Tab>(untrack(() => prefs.start ?? "home"));
+  let tab = $state<string>(
+    untrack(() => {
+      const list = resolveTabs(prefs.tabs, tabDefs(games, collections));
+      return list.find((t) => t.id === prefs.start)?.id ?? list[0].id;
+    }),
+  );
+  let naming = $state<{ id: string; text: string; back?: string }>();
   let direction = $state(1);
   let spotlightId = $state("");
   let detailOpen = $state(false);
@@ -104,6 +103,13 @@
   let away = $state(false);
   const returnKeys = new Map<string, string>();
 
+  let defs = $derived(tabDefs(games, collections));
+  let tabList = $derived(resolveTabs(prefs.tabs, defs));
+  let current = $derived(defs.find((d) => d.id === tab));
+  /** A tab that lists games shows the library grid with its own fixed filter. */
+  let view = $derived(current?.view === "filter" ? "library" : (current?.view ?? "home"));
+  let fixedFilter = $derived(current?.view === "filter" ? current.filter : undefined);
+  let activeFilter = $derived(fixedFilter ?? libraryFilter);
   let byId = $derived(new Map(games.map((g) => [g.id, g])));
   let visible = $derived(settings.showHiddenGames ? games : games.filter((g) => !g.hidden));
   let homeRows = $derived(shelves.filter((s) => s.games.length && !prefs.hiddenRows?.includes(s.id)));
@@ -120,7 +126,8 @@
     ...collections.map((c) => [`collection:${c.id}`, c.name]),
   ] as [string, string][]);
   let library = $derived.by(() => {
-    if (tab !== "library") return [];
+    if (view !== "library") return [];
+    const libraryFilter = activeFilter;
     const collection = libraryFilter.startsWith("collection:")
       ? new Set(collections.find((c) => `collection:${c.id}` === libraryFilter)?.gameIds)
       : undefined;
@@ -136,7 +143,7 @@
     };
     return sortGames(games.filter(keep), librarySort);
   });
-  let results = $derived(tab === "search" && query ? quickMatches(visible, query, 40) : []);
+  let results = $derived(view === "search" && query ? quickMatches(visible, query, 40) : []);
   const chunk = <T,>(list: T[], size: number) =>
     Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
   let hints = $derived(
@@ -168,11 +175,11 @@
   const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.key;
   const focusedGame = () => byId.get(focusedKey() ?? "");
 
-  function go(next: Tab) {
+  function go(next: string) {
     if (next === tab && !detailOpen) return;
     if (!detailOpen && focusedKey()) returnKeys.set(tab, focusedKey()!);
     closeDetail(false);
-    direction = tabs.findIndex(([t]) => t === next) >= tabs.findIndex(([t]) => t === tab) ? 1 : -1;
+    direction = tabList.findIndex((t) => t.id === next) >= tabList.findIndex((t) => t.id === tab) ? 1 : -1;
     tab = next;
     sheet = undefined;
     cue("select");
@@ -204,7 +211,7 @@
   }
   /** Next or previous game from the list the page was opened from. */
   function stepDetail(delta: number) {
-    const list = tab === "library" ? library : tab === "search" ? results : (homeRows.find((r) => r.games.some((g) => g.id === detail?.id))?.games ?? []);
+    const list = view === "library" ? library : view === "search" ? results : (homeRows.find((r) => r.games.some((g) => g.id === detail?.id))?.games ?? []);
     const at = list.findIndex((g) => g.id === detail?.id);
     const next = at < 0 ? undefined : list[at + delta];
     if (!next) return;
@@ -214,6 +221,25 @@
     cue("move");
     void settle("play");
   }
+
+  function startNaming(id: string, back: string) {
+    naming = { id, text: tabList.find((t) => t.id === id)?.renamed ? tabList.find((t) => t.id === id)!.label : "", back };
+    cue("select");
+    void settle("name-A");
+  }
+  function typeName(char: string) {
+    if (!naming || naming.text.length >= 18) return;
+    const first = !naming.text || naming.text.endsWith(" ");
+    naming.text += first ? char.toUpperCase() : char;
+  }
+  function finishNaming(save: boolean) {
+    const done = naming;
+    naming = undefined;
+    if (done && save) saveTabs(renameTab(tabList, done.id, done.text));
+    cue(save ? "select" : "back");
+    void settle(done?.back);
+  }
+  const saveTabs = (next: BpTab[]) => actions.extras({ bigPicture: { ...prefs, tabs: toPrefs(next) } });
 
   let sheetReturn: string | undefined;
   function openSheet(next: Sheet) {
@@ -337,6 +363,12 @@
       void settle();
       return;
     }
+    if (naming) {
+      if (action === "back") finishNaming(false);
+      else if (action === "accept") (document.activeElement as HTMLElement | null)?.click();
+      else if (action === "up" || action === "down" || action === "left" || action === "right") move(action);
+      return;
+    }
     if (starting) {
       if (action === "back" || action === "accept") starting = undefined;
       return;
@@ -360,8 +392,8 @@
       cue("back");
       if (sheet) closeSheet();
       else if (detailOpen) closeDetail();
-      else if (tab === "search" && query) query = query.slice(0, -1);
-      else if (tab !== "home") go("home");
+      else if (view === "search" && query) query = query.slice(0, -1);
+      else if (tab !== tabList[0].id) go(tabList[0].id);
       else
         openSheet({
           title: "Leave big picture?",
@@ -380,7 +412,7 @@
     } else if (action === "previous" || action === "next") {
       const delta = action === "next" ? 1 : -1;
       if (detailOpen) stepDetail(delta);
-      else go(tabs[(tabs.findIndex(([t]) => t === tab) + delta + tabs.length) % tabs.length][0]);
+      else go(tabList[(Math.max(0, tabList.findIndex((t) => t.id === tab)) + delta + tabList.length) % tabList.length].id);
     } else if (action === "pageup" || action === "pagedown") {
       for (let i = 0; i < 3; i++) move(action === "pageup" ? "up" : "down");
     } else if (action === "menu") go("settings");
@@ -398,7 +430,19 @@
       return;
     }
     // The search tab takes typing from a real keyboard.
-    if (tab === "search" && !detailOpen && !sheet && !intro) {
+    if (naming) {
+      if (event.key.length === 1) {
+        event.preventDefault();
+        typeName(event.key);
+        return;
+      }
+      if (event.key === "Backspace") {
+        event.preventDefault();
+        naming.text = naming.text.slice(0, -1);
+        return;
+      }
+    }
+    if (view === "search" && !detailOpen && !sheet && !naming && !intro) {
       if (event.key.length === 1 && event.key !== " ") {
         event.preventDefault();
         query += event.key;
@@ -434,6 +478,10 @@
     if (!(event.repeat && (action === "accept" || action === "back"))) pad(action);
   }
 
+  // A tab whose content no longer exists (a deleted collection) falls back to the first tab.
+  $effect(() => {
+    if (!defs.some((d) => d.id === tab)) untrack(() => go(tabList[0].id));
+  });
   $effect(() => {
     if (detailOpen && !detail) untrack(() => ((detailOpen = false), void settle()));
   });
@@ -494,7 +542,7 @@
 
 <div
   bind:this={root}
-  class={`big-picture cards-${prefs.cards ?? "medium"} art-${prefs.backdrop ?? "normal"}`}
+  class={`big-picture cards-${prefs.cards ?? "medium"} art-${prefs.backdrop ?? "normal"} shape-${prefs.shape ?? "poster"} names-${prefs.titles ?? "focus"}`}
   style={`--scale:${prefs.scale ?? 1}`}
   class:calm
   role="dialog"
@@ -511,9 +559,9 @@
     <header>
       <span class="logo"><AppLogo /></span>
       <kbd>{glyph("LB")}</kbd>
-      <div class="tabs" role="group" aria-label="Sections" style={`--at:${tabs.findIndex(([t]) => t === tab)}`}>
-        <span class="indicator" aria-hidden="true"></span>
-        {#each tabs as [id, label] (id)}
+      <div class="tabs" role="group" aria-label="Sections" style={`--at:${tabList.findIndex((t) => t.id === tab)};--count:${tabList.length}`}>
+        {#if tabList.some((t) => t.id === tab)}<span class="indicator" aria-hidden="true"></span>{/if}
+        {#each tabList as { id, label } (id)}
           <button tabindex="-1" class:active={tab === id} aria-current={tab === id} onclick={() => go(id)}>{label}</button>
         {/each}
       </div>
@@ -548,8 +596,8 @@
         {/key}
       {:else}
         {#key tab}
-          <div class={`screen on-${tab}`} bind:this={screenNode}>
-            {#if tab === "home"}
+          <div class={`screen on-${view}`} bind:this={screenNode}>
+            {#if view === "home"}
               <div class="spotlight">
                 {#if spotlight}
                   {#key spotlight.id}
@@ -597,9 +645,9 @@
                   </div>
                 </section>
               </div>
-            {:else if tab === "library"}
+            {:else if view === "library"}
               <div class="toolbar" data-row>
-                <button class="pill" data-item data-key="filter" onclick={filterSheet}>Show: {filters.find(([id]) => id === libraryFilter)?.[1]}</button>
+                {#if !fixedFilter}<button class="pill" data-item data-key="filter" onclick={filterSheet}>Show: {filters.find(([id]) => id === libraryFilter)?.[1]}</button>{/if}
                 <button class="pill" data-item data-key="sort" onclick={sortSheet}>Sort: {sortOptions.find(([id]) => id === librarySort)?.[1]}</button>
                 <span>{library.length} games</span>
               </div>
@@ -612,7 +660,7 @@
                   </div>
                 {:else}<p class="empty">No games here yet.</p>{/each}
               </div>
-            {:else if tab === "search"}
+            {:else if view === "search"}
               <div class="keyboard">
                 <output aria-label="Search">{query || "Type to search"}<i></i></output>
                 {#each chunk(letters, 12) as line}
@@ -637,12 +685,17 @@
                   </div>
                 {:else}{#if query}<p class="empty">No games match.</p>{/if}{/each}
               </div>
-            {:else if tab === "stats"}
+            {:else if view === "stats"}
               <div class="stats-body"><StatsPage {games} showHidden={!!settings.showHiddenGames} {members} {demo} onopen={openDetail} big onsurprise={surprise} /></div>
             {:else}
               <BpSettings
                 {settings}
                 rows={shelves}
+                tabs={tabList}
+                {defs}
+                onsave={saveTabs}
+                onrename={startNaming}
+                onsheet={openSheet}
                 onextras={actions.extras}
                 ontheme={actions.theme}
                 onreplay={() => ((introPlayed = false), (intro = true))}
@@ -675,6 +728,31 @@
       <strong>Starting {starting.title}</strong>
       <small>{message || `Press ${glyph("B")} to go back to the menu`}</small>
     </button>
+  {/if}
+
+  {#if naming}
+    <div class="shade centered">
+      <div class="namer" data-layer role="dialog" aria-label="Rename tab">
+        <h2>Name this tab</h2>
+        <output aria-label="Tab name">{naming.text || "Type a name"}<i></i></output>
+        {#each chunk(letters, 12) as line}
+          <div class="keys" data-row data-grid>
+            {#each line as letter}
+              <button data-item data-key={`name-${letter}`} onclick={() => (typeName(letter.toLowerCase()), cue("move"))}>{letter}</button>
+            {/each}
+          </div>
+        {/each}
+        <div class="keys wide" data-row data-grid>
+          <button data-item data-key="name-space" onclick={() => typeName(" ")}><Space size="1.2em" />Space</button>
+          <button data-item data-key="name-delete" onclick={() => (naming!.text = naming!.text.slice(0, -1))}><Delete size="1.2em" />Delete</button>
+          <button data-item data-key="name-clear" onclick={() => (naming!.text = "")}>Clear</button>
+        </div>
+        <div class="keys wide" data-row data-grid>
+          <button data-item data-key="name-cancel" onclick={() => finishNaming(false)}>Cancel</button>
+          <button data-item data-key="name-done" onclick={() => finishNaming(true)}><Check size="1.2em" />Save name</button>
+        </div>
+      </div>
+    </div>
   {/if}
 
   {#if sheet}

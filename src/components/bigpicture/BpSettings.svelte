@@ -1,11 +1,19 @@
 <script lang="ts">
-  import { Check } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { Check, ArrowLeft, ArrowRight } from "@lucide/svelte";
   import type { BigPicturePrefs, InterfaceExtras, Settings } from "../../lib/types";
   import { themes, type ThemeId } from "../../lib/themes";
+  import { defaultTabs, moveTab, resolveTabs, retarget, renameTab, settingsTab, type BpTab, type BpTabDef } from "../../lib/bp-tabs";
+  import { focusItem } from "../../lib/bp-nav";
 
   let {
     settings,
     rows,
+    tabs,
+    defs,
+    onsave,
+    onrename,
+    onsheet,
     onextras,
     ontheme,
     onreplay,
@@ -16,6 +24,12 @@
     settings: Settings;
     /** Every Home row that can be shown or turned off. */
     rows: { id: string; title: string }[];
+    /** The top tabs as they are now, and everything a tab could show. */
+    tabs: BpTab[];
+    defs: BpTabDef[];
+    onsave: (tabs: BpTab[]) => void;
+    onrename: (id: string, key: string) => void;
+    onsheet: (sheet: { title: string; options: { label: string; on?: boolean; run: () => void }[] }) => void;
     onextras: (patch: InterfaceExtras) => void;
     ontheme: (id: ThemeId) => void;
     onreplay: () => void;
@@ -30,6 +44,41 @@
   let volume = $derived(extras.bigPictureMusic === false ? 0 : (extras.bigPictureVolume ?? 2));
   let hidden = $derived(prefs.hiddenRows ?? []);
   const set = (patch: BigPicturePrefs) => onextras({ bigPicture: { ...prefs, ...patch } });
+
+  const used = $derived(new Set(tabs.map((t) => t.id)));
+  async function refocus(key: string) {
+    await tick();
+    await new Promise((done) => setTimeout(done));
+    focusItem(document.querySelector<HTMLElement>(`.settings [data-key="${CSS.escape(key)}"]`));
+  }
+  function shift(i: number, delta: number) {
+    const next = moveTab(tabs, i, delta);
+    if (next === tabs) return;
+    onsave(next);
+    void refocus(`tab-${i + delta}-${delta < 0 ? "left" : "right"}`);
+  }
+  function drop(i: number) {
+    onsave(tabs.filter((_, at) => at !== i));
+    void refocus(`tab-${Math.min(i, tabs.length - 2)}-left`);
+  }
+  function showSheet(i: number) {
+    onsheet({
+      title: `What ${tabs[i].label} shows`,
+      options: defs
+        .filter((d) => d.id === tabs[i].id || !used.has(d.id))
+        .map((d) => ({ label: `${d.label} · ${d.note}`, on: d.id === tabs[i].id, run: () => (onsave(retarget(tabs, i, d)), void refocus(`tab-${i}-shows`)) })),
+    });
+  }
+  function addSheet() {
+    onsheet({
+      title: "Add a tab",
+      options: defs
+        .filter((d) => !used.has(d.id))
+        .map((d) => ({ label: `${d.label} · ${d.note}`, run: () => (onsave([...tabs, { ...d, fallback: d.label, renamed: false }]), void refocus("tab-add")) })),
+    });
+  }
+  const restoreTabs = () => (onsave(resolveTabs(defaultTabs, defs)), void refocus("tab-restore"));
+  let spare = $derived(defs.some((d) => !used.has(d.id)));
 
   type Choice = { key: string; label: string; on: boolean; run: () => void };
   type Line = { id: string; label: string; note?: string; choices: Choice[] };
@@ -46,10 +95,12 @@
 
   let groups = $derived<[string, Line[]][]>([
     [
-      "Look",
+      "Layout",
       [
         { id: "scale", label: "Text and menu size", choices: pick("scale", prefs.scale ?? 1, [["Small", 0.85], ["Normal", 1], ["Large", 1.15], ["Extra large", 1.3]], (scale) => set({ scale })) },
         { id: "cards", label: "Cover size", choices: pick("cards", prefs.cards ?? "medium", [["Small", "small"], ["Medium", "medium"], ["Large", "large"]], (cards) => set({ cards })) },
+        { id: "shape", label: "Cover shape", choices: pick("shape", prefs.shape ?? "poster", [["Poster", "poster"], ["Square", "square"], ["Wide", "wide"]], (shape) => set({ shape })) },
+        { id: "titles", label: "Game names", choices: pick("titles", prefs.titles ?? "focus", [["When selected", "focus"], ["Always", "always"]], (titles) => set({ titles })) },
         { id: "backdrop", label: "Background artwork", choices: pick("backdrop", prefs.backdrop ?? "normal", [["Off", "off"], ["Subtle", "normal"], ["Vivid", "vivid"]], (backdrop) => set({ backdrop })) },
         { id: "clock", label: "Clock", choices: pick("clock", prefs.clock ?? "auto", [["Windows format", "auto"], ["24 hour", "24"], ["Hidden", "off"]], (clock) => set({ clock })) },
         { id: "buttons", label: "Button labels", choices: pick("buttons", prefs.buttons ?? "xbox", [["Xbox", "xbox"], ["PlayStation", "playstation"], ["Keyboard", "keyboard"]], (buttons) => set({ buttons })) },
@@ -82,7 +133,7 @@
             run: () => set({ hiddenRows: hidden.includes(row.id) ? hidden.filter((id) => id !== row.id) : [...hidden, row.id] }),
           })),
         },
-        { id: "start", label: "Opens on", choices: pick("start", prefs.start ?? "home", [["Home", "home"], ["Library", "library"]], (start) => set({ start })) },
+        { id: "start", label: "Opens on", choices: pick("start", tabs.some((t) => t.id === prefs.start) ? prefs.start! : tabs[0].id, tabs.map((t) => [t.label, t.id] as [string, string]), (start) => set({ start })) },
         { id: "boot", label: "Start the app in big picture", choices: toggle("boot", !!prefs.onLaunch, (onLaunch) => set({ onLaunch })) },
       ],
     ],
@@ -98,6 +149,29 @@
 <div class="settings">
   {#each groups as [title, lines] (title)}
     <h2>{title}</h2>
+    {#if title === "Layout"}
+      <p class="hint">The tabs along the top. Settings always stays so you can come back here.</p>
+      {#each tabs as tab, i (tab.id)}
+        <div class="setting" data-row data-center>
+          <span class="label">{tab.label}<small>{tab.renamed ? `${tab.fallback} · ` : ""}{tab.note}</small></span>
+          <div class="options">
+            <button data-item data-key={`tab-${i}-left`} aria-label={`Move ${tab.label} left`} onclick={() => shift(i, -1)}><ArrowLeft size="1em" />Left</button>
+            <button data-item data-key={`tab-${i}-right`} aria-label={`Move ${tab.label} right`} onclick={() => shift(i, 1)}>Right<ArrowRight size="1em" /></button>
+            <button data-item data-key={`tab-${i}-rename`} onclick={() => onrename(tab.id, `tab-${i}-rename`)}>Rename…</button>
+            {#if tab.renamed}<button data-item data-key={`tab-${i}-reset`} onclick={() => (onsave(renameTab(tabs, tab.id, "")), void refocus(`tab-${i}-rename`))}>Reset name</button>{/if}
+            <button data-item data-key={`tab-${i}-shows`} onclick={() => showSheet(i)}>Shows…</button>
+            {#if tab.id !== settingsTab}<button data-item data-key={`tab-${i}-remove`} onclick={() => drop(i)}>Remove</button>{/if}
+          </div>
+        </div>
+      {/each}
+      <div class="setting" data-row data-center>
+        <span class="label">Tabs</span>
+        <div class="options">
+          {#if spare}<button data-item data-key="tab-add" onclick={addSheet}>Add a tab…</button>{/if}
+          <button data-item data-key="tab-restore" onclick={restoreTabs}>Restore default tabs</button>
+        </div>
+      </div>
+    {/if}
     {#each lines as line (line.id)}
       <div class="setting" data-row data-center>
         <span class="label">{line.label}{#if line.note}<small>{line.note}</small>{/if}</span>
