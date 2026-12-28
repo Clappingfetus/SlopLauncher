@@ -18,6 +18,7 @@
     EyeOff,
     FileText,
     ListPlus,
+    Send,
   } from "@lucide/svelte";
   import type { GameCollection } from "../lib/types";
   let {
@@ -32,6 +33,8 @@
     playUnavailable = "",
     onbrowse,
     onemulation,
+    onsteam,
+    steamUnavailable = "",
     onartwork,
     onuninstall,
     uninstallUnavailable = "",
@@ -65,6 +68,8 @@
     playUnavailable?: string;
     onbrowse: () => void;
     onemulation?: () => void;
+    onsteam?: () => void;
+    steamUnavailable?: string;
     onartwork?: () => void;
     onuninstall?: () => void;
     uninstallUnavailable?: string;
@@ -398,6 +403,16 @@
             dismiss();
             onfilename?.();
           }}><FileText size={16} />{filenameLabel}</button
+        >{/if}
+      {#if onsteam}<button
+          role="menuitem"
+          disabled={!!steamUnavailable}
+          title={steamUnavailable ||
+            "Add this game to your Steam library, with its artwork"}
+          onclick={() => {
+            dismiss();
+            onsteam?.();
+          }}><Send size={16} />Send to Steam</button
         >{/if}
       <hr />
       {#if onremove}<button

@@ -29,6 +29,7 @@ mod providers;
 mod screenscraper;
 mod sessions;
 mod storefront;
+mod steam_shortcut;
 mod stores;
 mod tags;
 mod uninstall;
@@ -1069,6 +1070,69 @@ async fn launch_game(game_id:String,copy_id:String,save_slot:Option<i32>,play_wi
     let (launcher_activity,history_warning)=match activity{Ok(a)=>(a,None),Err(_)=>(None,Some("Launch request sent, but launcher activity could not be saved".into()))};
     Ok(play_activity::LaunchResult{message,launcher_activity,history_warning})
 }
+/// What Steam should start for one copy, built from the same facts a launch uses.
+fn steam_spec(game:&Game,copy:&Copy,db:&Connection)->Result<steam_shortcut::Spec,String>{
+    if !copy.installed {return Err("Install this game first. Steam can only start installed games.".into());}
+    let explorer=format!("{}\\explorer.exe",std::env::var("SystemRoot").unwrap_or_else(|_|"C:\\Windows".into()));
+    let uri=|uri:String|steam_shortcut::Spec{name:game.title.clone(),exe:explorer.clone(),start_dir:std::env::var("SystemRoot").unwrap_or_else(|_|"C:\\Windows".into()),options:steam_shortcut::quote_arg(&uri)};
+    match copy.source.as_str(){
+        "steam"=>Err("This game is already part of your Steam library.".into()),
+        "emulated"=>{let plan=emulation::launch_plan(copy,db)?;Ok(steam_shortcut::Spec{name:game.title.clone(),exe:plan.executable.to_string_lossy().into_owned(),start_dir:plan.directory.to_string_lossy().into_owned(),options:steam_shortcut::join_args(&plan.args)})},
+        "manual"|"gog"=>{let exe=validate_exe(copy.executable.as_deref().ok_or("This copy needs an executable first.")?)?;let options=if copy.source=="manual"{let a=copy.arguments.as_deref().map(str::trim).unwrap_or_default();if !a.is_empty(){valid_arguments(a)?;}a.to_string()}else{String::new()};
+            let dir=exe.parent().map(|p|p.to_string_lossy().into_owned()).unwrap_or_default();
+            Ok(steam_shortcut::Spec{name:game.title.clone(),exe:artwork_plain(&exe),start_dir:artwork_plain_str(&dir),options})},
+        "epic"=>Ok(uri(installers::epic_uri(&copy.source_id,copy.launch_url.as_deref(),true)?)),
+        "itch"=>Ok(uri(itch::launch_uri(&copy.source_id,true)?)),
+        "amazon"=>{if !discovery::safe_id(&copy.source_id){return Err("Invalid Amazon Games identity".into());}Ok(uri(format!("amazon-games://play/{}",copy.source_id)))},
+        _=>Err("This source cannot be started from Steam yet. Add the installed executable as a manual game.".into()),
+    }
+}
+fn artwork_plain(path:&Path)->String{artwork_plain_str(&path.to_string_lossy())}
+fn artwork_plain_str(path:&str)->String{path.strip_prefix(r"\\?\").unwrap_or(path).to_string()}
+async fn steam_art(url:Option<&str>,state:&AppState)->Option<PathBuf>{
+    let url=url?.trim();
+    if url.is_empty(){return None;}
+    let path=if url.starts_with("local-art://"){artwork::local_path(url,&state.artwork_dir).ok()?.to_string_lossy().into_owned()}
+        else if url.starts_with("ss-art://"){providers::screen_scraper_artwork(url,state).await.ok()?}
+        else{artwork::cached(url,&state.artwork_dir,&state.client).await.ok()?};
+    Some(PathBuf::from(path))
+}
+/// Adds one game to Steam's library as a non-Steam shortcut, with its artwork.
+#[tauri::command]
+async fn send_to_steam(game_id:String,copy_id:String,cover:Option<String>,hero:Option<String>,state:State<'_,AppState>)->Result<String,String>{
+    let _lease=banishment::content_lease().await;
+    let (spec,identity)={
+        let db=state.db.lock().map_err(err)?;
+        let raw=db.query_row("SELECT data FROM games WHERE id=?1",[&game_id],|r|r.get::<_,String>(0)).map_err(|_|"Game not found in your library")?;
+        let game:Game=serde_json::from_str(&raw).map_err(err)?;
+        let copy=game.copies.iter().find(|c|c.id==copy_id).ok_or("The selected copy is no longer in your library")?;
+        (steam_spec(&game,copy,&db)?,(game.title.clone(),copy.id.clone()))
+    };
+    let root=steam_shortcut::steam_root().ok_or("Steam was not found on this computer.")?;
+    let config=steam_shortcut::user_dir(&root).ok_or("No signed-in Steam account was found. Open Steam once, sign in, then close it and try again.")?.join("config");
+    let cover=steam_art(cover.as_deref(),&state).await;
+    let hero=steam_art(hero.as_deref(),&state).await;
+    // The game may have been removed or rematched while artwork was downloading.
+    {
+        let db=state.db.lock().map_err(err)?;
+        let raw=db.query_row("SELECT data FROM games WHERE id=?1",[&game_id],|r|r.get::<_,String>(0)).map_err(|_|"The game was removed while it was being sent to Steam.")?;
+        let game:Game=serde_json::from_str(&raw).map_err(err)?;
+        if game.title!=identity.0||!game.copies.iter().any(|c|c.id==identity.1){return Err("The game changed while it was being sent to Steam. Try again.".into());}
+    }
+    tauri::async_runtime::spawn_blocking(move||{
+        // Steam rewrites this file from memory when it exits, which would drop the change.
+        if steam_shortcut::steam_running(){return Err("Steam is running and would overwrite the change. Close Steam completely (Steam menu, Exit), then send the game again.".to_string());}
+        let outcome=steam_shortcut::write_shortcut(&config,&spec)?;
+        let art=steam_shortcut::write_grid(&config,outcome.id(),cover.as_deref(),hero.as_deref());
+        let name=&spec.name;
+        let note=if art.is_empty(){""}else{" with artwork"};
+        Ok(match outcome{
+            steam_shortcut::Outcome::Added(_)=>format!("Added {name} to Steam{note}. Start Steam to see it in your library."),
+            steam_shortcut::Outcome::Renamed(_)=>format!("Updated {name} in Steam{note}."),
+            steam_shortcut::Outcome::Unchanged(_)=>format!("{name} is already in Steam{note}."),
+        })
+    }).await.map_err(err)?
+}
 async fn send_launch_request(
     game_id: String,
     copy_id: String,
@@ -1405,6 +1469,7 @@ fn main() {
             retroachievements::match_retroachievements,
             retroachievements::link_retroachievements,
             launch_game,
+            send_to_steam,
             game_files::browse_game_files,
             uninstall::plan_uninstall,
             uninstall::uninstall_game,

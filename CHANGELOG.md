@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Steam
+
+- **Send to Steam** in the right-click and game menus adds an installed game to your Steam library as a non-Steam shortcut, with its box art, background and wide capsule. It works for emulated games, manual games, GOG, Epic, itch and Amazon copies.
+- Your existing Steam shortcuts are kept, and the shortcut file is backed up before each change. Steam must be closed, because it rewrites that file when it exits.
+- Sending the same game again never makes a duplicate, and renaming it in SlopLauncher renames the Steam entry. Art you set inside Steam is not replaced.
+
 ## v0.17.0 · December 19, 2026
 
 ### Store

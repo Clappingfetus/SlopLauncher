@@ -400,6 +400,18 @@ impl Launch {
         command
     }
 }
+/// The program, arguments and folder a launch of this copy uses, without starting it.
+pub fn launch_plan(copy: &Copy, db: &Connection) -> Result<Launch, String> {
+    let settings = settings(db)?;
+    let mut plan = plan(copy, &settings.emulators)?;
+    if let Some(e) = copy.emulation.as_ref() {
+        if profile(&settings.emulators, &e.profile_id)?.kind == "retroarch" {
+            let look = e.look.clone().or_else(|| saves::system_look(settings.extras.as_ref(), &e.platform));
+            plan.args.splice(0..0, saves::look_args(&plan.executable, look.as_deref())?);
+        }
+    }
+    Ok(plan)
+}
 /// The emulator program a copy runs in, for timing its sessions.
 pub fn executable(copy: &Copy, db: &Connection) -> Option<std::path::PathBuf> {
     let settings = settings(db).ok()?;
