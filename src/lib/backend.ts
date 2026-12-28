@@ -387,6 +387,15 @@ export async function browseGameFiles(
   if (!desktop) throw new Error("Browse game files in the desktop app.");
   await invoke("browse_game_files", { gameId, copyId });
 }
+export async function sendToSteam(
+  gameId: string,
+  copyId: string,
+  cover?: string,
+  hero?: string,
+): Promise<string> {
+  if (!desktop) throw new Error("Send games to Steam from the desktop app.");
+  return invoke("send_to_steam", { gameId, copyId, cover, hero });
+}
 export async function saveEnrichment(games: Game[]) {
   if (desktop) await invoke("save_enrichment", { games });
 }

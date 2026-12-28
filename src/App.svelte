@@ -178,7 +178,7 @@
     isLibraryResource,
     libraryResourceEnabled,
   } from "./lib/gaps";
-  import { artworkIdentity } from "./lib/artwork";
+  import { artworkIdentity, selectedArtwork } from "./lib/artwork";
   import AppLogo from "./components/AppLogo.svelte";
   import ThemePicker from "./components/ThemePicker.svelte";
   import UpdateNotice from "./components/UpdateNotice.svelte";
@@ -1259,6 +1259,47 @@
           : demoMode || !api.desktop
             ? "Browse game files in the desktop app."
             : "";
+  }
+  function steamUnavailable(game: Game) {
+    const copy = preferredCopy(game);
+    return !copy
+      ? "No copy of this game is available."
+      : copy.source === "steam"
+        ? "This game is already in your Steam library."
+        : !copy.installed
+          ? "Install this copy first. Steam can only start installed games."
+          : copy.available === false
+            ? "This installation is unavailable. Reconnect its drive and refresh installed games."
+            : "";
+  }
+  const steamSends = new Set<string>();
+  async function sendToSteam(game: Game) {
+    const original = gameIndex.get(game.id) ?? game;
+    const copy = preferredCopy(original);
+    if (!copy || demoMode || !api.desktop || steamSends.has(original.id)) return;
+    const reason = steamUnavailable(original);
+    if (reason) return notify(reason, true);
+    steamSends.add(original.id);
+    const identity = artworkIdentity(original);
+    try {
+      await persistence;
+      const message = await api.sendToSteam(
+        original.id,
+        copy.id,
+        selectedArtwork(original, "cover")?.url ?? original.cover,
+        selectedArtwork(original, "hero")?.url ?? original.hero,
+      );
+      const latest = gameIndex.get(original.id);
+      notify(
+        latest && artworkIdentity(latest) === identity
+          ? message
+          : `${message} The game changed while it was being sent, so send it again to update Steam.`,
+      );
+    } catch (error) {
+      notify(String(error).replace(/^Error: /, ""), true);
+    } finally {
+      steamSends.delete(original.id);
+    }
   }
   function uninstallUnavailable(game: Game) {
     const copy = preferredCopy(game);
@@ -5388,6 +5429,10 @@
                   onemulation={copy?.emulation
                     ? () => openModal("emulation")
                     : undefined}
+                  onsteam={api.desktop && !demoMode
+                    ? () => void sendToSteam(selected!)
+                    : undefined}
+                  steamUnavailable={steamUnavailable(selected)}
                 />
               </div>
             </div>
@@ -6256,6 +6301,10 @@
           openModal("emulation");
         }
       : undefined}
+    onsteam={api.desktop && !demoMode && !contextMenu.slot
+      ? () => void sendToSteam(contextGame!)
+      : undefined}
+    steamUnavailable={steamUnavailable(contextGame)}
     onuninstall={() => void prepareUninstall(contextGame!)}
     onremove={!demoMode &&
     !contextMenu.slot &&
