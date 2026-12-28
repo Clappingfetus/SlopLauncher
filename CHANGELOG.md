@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Downloads
+
+- New Downloads page lists installs and updates that are downloading, queued, paused or waiting for an update. A count shows beside it in the sidebar.
+- Steam installs and updates show real progress, read from Steam's own records, on the box art, on the Downloads page and in the game's action bar. Updates Steam has found but not started appear as pending, with an Update button.
+- Installs you start for Epic, GOG, itch and Amazon games appear as waiting until the store's app finishes and the game is detected. Those stores do not report progress to other apps.
+
 ## v0.17.0 · December 19, 2026
 
 ### Store

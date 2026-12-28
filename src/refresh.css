@@ -681,3 +681,45 @@
 .settings-panel .settings-group-body > ul {
   max-width: 100%;
 }
+
+/* Install and update progress shown on the cover. */
+.card-download {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 3;
+  padding: 18px 8px 0;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  background: linear-gradient(transparent, #000c);
+  pointer-events: none;
+}
+.card-download span {
+  display: block;
+  margin-bottom: 4px;
+  text-shadow: 0 1px 2px #000;
+}
+.card-download i {
+  display: block;
+  height: 4px;
+  margin: 0 -8px;
+  background: var(--accent, #4c9aff);
+  transition: width 0.4s linear;
+}
+.card-download[data-state="queued"] i,
+.card-download[data-state="waiting"] i,
+.card-download[data-state="paused"] i,
+.card-download[data-state="pending"] i {
+  opacity: 0.5;
+}
+.card-download i.indeterminate {
+  width: 100%;
+  animation: card-download-pulse 1.6s ease-in-out infinite;
+}
+@keyframes card-download-pulse {
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-download i { transition: none; }
+  .card-download i.indeterminate { animation: none; }
+}

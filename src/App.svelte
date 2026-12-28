@@ -110,6 +110,7 @@
   import DesktopSettings from "./components/DesktopSettings.svelte";
   import { GIB, installedBytes } from "./lib/game-facts";
   import { createViewHistory, type View } from "./lib/view-history";
+  import { downloadRows, stateLabel } from "./lib/downloads";
   import { playStates, setPlayState } from "./lib/play-state";
   import { pickRandom } from "./lib/quick";
   import { moveFocus } from "./lib/focus-nav";
@@ -128,6 +129,15 @@
   import GameLinks from "./components/GameLinks.svelte";
   import GameNews from "./components/GameNews.svelte";
   import StatsPage from "./components/StatsPage.svelte";
+  import DownloadsPage from "./components/DownloadsPage.svelte";
+  import {
+    mergeDownloads,
+    inFlight,
+    publishDownloads,
+    type DownloadRequest,
+    type ObservedDownload,
+    type DownloadRow,
+  } from "./lib/downloads";
   import type { PlayPatch } from "./lib/play-time";
   import { needsRetroMatch, retroMatchDue, retroMatchId } from "./lib/retro-match";
   import StorePage from "./components/StorePage.svelte";
@@ -359,7 +369,7 @@
   ] as const;
   let settingsTab = $state<SettingsTab>("appearance");
   const textScales = [0.9, 1, 1.1, 1.25, 1.4];
-  let page = $state<"home" | "library" | "settings" | "setup" | "stats" | "store">(
+  let page = $state<"home" | "library" | "settings" | "setup" | "stats" | "store" | "downloads">(
       "home",
     ),
     selectedId = $state<string | null>(null),
@@ -1128,6 +1138,53 @@
   let playedForStore = $derived(
     page === "store" ? recentlyPlayedIds(games).join(",") : "",
   );
+  // Installs and updates run in the store's own client; this watches them.
+  let observedDownloads = $state.raw<ObservedDownload[]>([]);
+  let downloadRequests = $state.raw<DownloadRequest[]>([]);
+  let downloadClock = $state(Date.now());
+  let downloadRowsNow = $derived(
+    mergeDownloads(observedDownloads, downloadRequests, games, downloadClock),
+  );
+  let downloadsInFlight = $derived(inFlight(downloadRowsNow).length);
+  $effect(() => publishDownloads(demoMode ? [] : downloadRowsNow));
+  $effect(() => {
+    if (!ready || demoMode || !api.desktop) return;
+    const busyNow = downloadsInFlight > 0 || page === "downloads";
+    let stopped = false;
+    const folders = $state.snapshot(settings.libraryFolders ?? {});
+    const poll = async () => {
+      try {
+        const found = await api.scanDownloads(folders);
+        if (!stopped) observedDownloads = found;
+      } catch {
+        // A failed read must never disturb the library; keep the last picture.
+      }
+      downloadClock = Date.now();
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), busyNow ? 2_000 : 15_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  });
+  function showDownloads() {
+    closeModal();
+    selectedId = null;
+    webPage = null;
+    page = "downloads";
+    window.history.replaceState({}, "");
+  }
+  function startDownload(row: DownloadRow) {
+    if (row.source !== "steam") return;
+    api
+      .steamDownloadAction(row.sourceId, "start")
+      .then(() => notify(`Asked Steam to ${row.state === "paused" ? "resume" : "update"} ${row.title}.`))
+      .catch((e) => notify(String(e), true));
+  }
+  function showSteamDownloads() {
+    api.steamDownloadAction("0", "show").catch((e) => notify(String(e), true));
+  }
   function showStore() {
     closeModal();
     selectedId = null;
@@ -3682,6 +3739,11 @@
       const current = currentGame();
       if (!current) return;
       installWatch.start(current, copy);
+      if (!copy.installed && copy.source !== "emulated" && copy.source !== "manual")
+        downloadRequests = [
+          ...downloadRequests.filter((r) => r.copyId !== copy.id),
+          { copyId: copy.id, gameId: g.id, requestedAt: Date.now() },
+        ];
       if (result.launcherActivity)
         games = games.map((game) =>
           game.id === g.id
@@ -3905,6 +3967,7 @@
       go("favorites", "Favorites", () => navigate("favorites")),
       go("hidden", "Hidden games", () => navigate("hidden")),
       go("stats", "Stats", showStats, "playtime hours year review backlog"),
+      go("downloads", "Downloads", showDownloads, "installs updates progress queue"),
       go("store", "Store", showStore, "shop buy new releases upcoming steam epic gog itch gg deals"),
       go("big", "Big picture mode", () => setBigPicture(true), "full screen controller tv couch"),
       go("sources", "Manage sources", showSources, "accounts stores connect sync"),
@@ -4508,6 +4571,12 @@
       <button class:nav-active={page === "store"} onclick={showStore}
         ><Store size={18} /><span>Store</span></button
       >
+      <button class:nav-active={page === "downloads"} disabled={!ready} onclick={showDownloads}
+        ><Download size={18} /><span>Downloads</span>{#if downloadsInFlight}<span
+            class="nav-count"
+            aria-label={`${downloadsInFlight} in progress`}>{downloadsInFlight}</span
+          >{/if}</button
+      >
       <button
         class:nav-active={page === "library" && filter === "hidden"}
         aria-label="Hidden Games"
@@ -4715,6 +4784,17 @@
         onfolders={changeFolders}
         onemulators={saveEmulatorProfiles}
         onclose={showSources}
+      />
+    {:else if page === "downloads"}
+      <DownloadsPage
+        rows={downloadRowsNow}
+        {games}
+        onopen={(game) => {
+          page = "library";
+          openGame(game);
+        }}
+        onstart={startDownload}
+        onshow={showSteamDownloads}
       />
     {:else if page === "stats"}
       <StatsPage
@@ -5308,7 +5388,17 @@
                     : $playStates.get(selected.id) === "launching"
                       ? "Launching…"
                       : action.label}</button
-                ><button
+                >{#if $downloadRows.get(selected.id)}{@const row = $downloadRows.get(selected.id)!}<button
+                    class="secondary-button"
+                    onclick={row.source === "steam" && (row.state === "pending" || row.state === "paused")
+                      ? () => startDownload(row)
+                      : showDownloads}
+                    ><Download size={17} />{row.state === "pending"
+                      ? "Update"
+                      : row.state === "paused"
+                        ? "Resume"
+                        : `${stateLabel[row.state]}${row.progress === null ? "" : ` ${Math.round(row.progress * 100)}%`}`}</button
+                  >{/if}<button
                     class="secondary-button favorite-detail"
                     class:active={selected.favorite}
                     aria-pressed={selected.favorite}

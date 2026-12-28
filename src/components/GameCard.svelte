@@ -11,6 +11,7 @@
   import Cover from "./Cover.svelte";
   import { gameScore, scoreLabel, scoreRevision, scoreTier } from "../lib/card-score";
   import { playStates } from "../lib/play-state";
+  import { downloadRows, stateLabel } from "../lib/downloads";
   let {
     game,
     thumbnail,
@@ -44,6 +45,7 @@
   let installed = $derived(!!copy?.installed);
   let action = $derived(launchAction(game));
   let playState = $derived($playStates.get(game.id));
+  let download = $derived($downloadRows.get(game.id));
   let kind = $derived(romKind(game));
   let score = $derived(gameScore(game, $scoreRevision));
   let source = $derived(copy?.emulation ? "emulated" : (copy?.source ?? "manual"));
@@ -112,6 +114,26 @@
     {#if playState}<span class="card-play-state" class:running={playState === "running"} role="status"
         >{playState === "running" ? "Running" : "Launching…"}</span
       >{/if}
+    {#if download}
+      <div
+        class="card-download"
+        data-state={download.state}
+        role="progressbar"
+        aria-label={`${download.kind === "update" ? "Update" : "Install"}: ${stateLabel[download.state]}`}
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={download.progress === null ? undefined : Math.round(download.progress * 100)}
+        title={`${stateLabel[download.state]}${download.progress === null ? "" : ` · ${Math.round(download.progress * 100)}%`}`}
+      >
+        <span>{download.state === "active" && download.progress !== null
+            ? `${Math.round(download.progress * 100)}%`
+            : stateLabel[download.state]}</span>
+        <i
+          class:indeterminate={download.progress === null}
+          style:width={download.progress === null ? undefined : `${download.progress * 100}%`}
+        ></i>
+      </div>
+    {/if}
     <button
       class="card-play"
       disabled={!!action.unavailable}

@@ -1,6 +1,6 @@
 // Back and forward across pages, like a browser. Views are plain snapshots.
 export interface View {
-  page: "home" | "library" | "settings" | "setup" | "stats" | "store";
+  page: "home" | "library" | "settings" | "setup" | "stats" | "store" | "downloads";
   filter: string;
   shelf: string | null;
   gameId: string | null;
