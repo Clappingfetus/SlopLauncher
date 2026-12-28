@@ -213,7 +213,7 @@
     type EmulatorProfile,
     type EmulatedGameInput,
   } from "./lib/emulation";
-  import { resolveTheme, type ThemeId } from "./lib/themes";
+  import { applyTheme, resolveTheme, type ThemeId } from "./lib/themes";
   import { showLook } from "./lib/saved-look";
   import GameTags from "./components/GameTags.svelte";
   import OptionPicker from "./components/OptionPicker.svelte";
@@ -3211,8 +3211,11 @@
   });
   $effect(() => {
     // Until the library is read, keep the look restored at startup.
-    if (settingsLoaded)
-      showLook(document.documentElement, settings.theme, settings.extras?.accent);
+    if (!settingsLoaded) return;
+    const own = settings.extras?.bigPicture?.theme;
+    // Big picture may wear its own theme; that look is never remembered for the next start.
+    if (bigPicture && own) applyTheme(document.documentElement, own, settings.extras?.accent);
+    else showLook(document.documentElement, settings.theme, settings.extras?.accent);
   });
   $effect(() => {
     void filter;

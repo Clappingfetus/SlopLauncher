@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { Check, ArrowLeft, ArrowRight } from "@lucide/svelte";
   import type { BigPicturePrefs, InterfaceExtras, Settings } from "../../lib/types";
-  import { themes, type ThemeId } from "../../lib/themes";
+  import { themes } from "../../lib/themes";
   import { defaultTabs, moveTab, resolveTabs, retarget, renameTab, settingsTab, type BpTab, type BpTabDef } from "../../lib/bp-tabs";
   import { focusItem } from "../../lib/bp-nav";
 
@@ -15,7 +15,6 @@
     onrename,
     onsheet,
     onextras,
-    ontheme,
     onreplay,
     onscan,
     ondesktop,
@@ -31,7 +30,6 @@
     onrename: (id: string, key: string) => void;
     onsheet: (sheet: { title: string; options: { label: string; on?: boolean; run: () => void }[] }) => void;
     onextras: (patch: InterfaceExtras) => void;
-    ontheme: (id: ThemeId) => void;
     onreplay: () => void;
     onscan: () => void;
     ondesktop: (view: "add" | "sources" | "settings") => void;
@@ -108,6 +106,20 @@
       ],
     ],
     [
+      "Color",
+      [
+        {
+          id: "theme",
+          label: "Big picture theme",
+          note: "The desktop view keeps its own theme",
+          choices: [
+            { key: "theme-same", label: "Same as desktop", on: !prefs.theme, run: () => set({ theme: undefined }) },
+            ...themes.map((t) => ({ key: `theme-${t.id}`, label: t.name, on: prefs.theme === t.id, run: () => set({ theme: t.id }) })),
+          ],
+        },
+      ],
+    ],
+    [
       "Sound and motion",
       [
         { id: "volume", label: "Menu music", choices: pick("volume", volume, [["Off", 0], ["Low", 1], ["Medium", 2], ["High", 3]], (step) => onextras({ bigPictureVolume: step || 2, bigPictureMusic: step > 0 })) },
@@ -135,12 +147,6 @@
         },
         { id: "start", label: "Opens on", choices: pick("start", tabs.some((t) => t.id === prefs.start) ? prefs.start! : tabs[0].id, tabs.map((t) => [t.label, t.id] as [string, string]), (start) => set({ start })) },
         { id: "boot", label: "Start the app in big picture", choices: toggle("boot", !!prefs.onLaunch, (onLaunch) => set({ onLaunch })) },
-      ],
-    ],
-    [
-      "Color (shared with the desktop view)",
-      [
-        { id: "theme", label: "Theme", choices: themes.map((t) => ({ key: `theme-${t.id}`, label: t.name, on: settings.theme === t.id, run: () => ontheme(t.id) })) },
       ],
     ],
   ]);

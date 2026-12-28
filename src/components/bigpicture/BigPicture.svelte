@@ -739,7 +739,6 @@
                 onrename={startNaming}
                 onsheet={openSheet}
                 onextras={actions.extras}
-                ontheme={actions.theme}
                 onreplay={() => ((introPlayed = false), (intro = true))}
                 onscan={actions.scan}
                 ondesktop={actions.desktop}

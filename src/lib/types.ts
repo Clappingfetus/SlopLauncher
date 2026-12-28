@@ -291,6 +291,8 @@ export interface BigPicturePrefs {
   tabs?: { id: string; label?: string }[];
   shape?: "poster" | "square" | "wide";
   titles?: "focus" | "always";
+  /** Big picture's own theme; unset follows the desktop theme. */
+  theme?: ThemeId;
   onLaunch?: boolean;
 }
 export interface Settings {
