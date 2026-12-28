@@ -1406,6 +1406,11 @@
     artworkSlot = slot;
     openModal("artwork");
   }
+  function fixMatch(game: Game) {
+    if (selectedId !== game.id) openGame(game);
+    metadataId = String(game.metadataId ?? "");
+    openModal("metadata");
+  }
   type InstallationCheck = {
     confirmedCopies: Set<string>;
     laterScan?: Promise<void>;
@@ -2854,6 +2859,10 @@
       else if (page === "library") searchInput?.focus({ preventScroll: true });
     });
   }
+  // Fix match: rename the game to the matched title when the person opts in.
+  let renameToMatch = $state(false);
+  let matchingId = $state<number>();
+  let matchNote = $state("");
   function openModal(value: typeof modal) {
     if (modal === "metadata") closeModal();
     formError = "";
@@ -2861,6 +2870,9 @@
       metadataId = String(selected?.metadataId ?? "");
       metadataQuery = selected?.title ?? "";
       metadataSearch = undefined;
+      renameToMatch = false;
+      matchingId = undefined;
+      matchNote = "";
     }
     modal = value;
     if (value === "artwork" && artworkGame)
@@ -2910,14 +2922,24 @@
       ? { platform: copy.emulation.platform }
       : undefined;
   });
-  function pickConsoleMatch(id: number | undefined) {
+  function pickConsoleMatch(id: number | undefined, matchedTitle?: string) {
     const game = selected;
     if (!game || game.metadataLocked || demoMode) return;
     const next = { ...game.providerIds };
     if (id === undefined) delete next.igdb;
     else next.igdb = id;
-    updateGame(game.id, { providerIds: next });
-    notify(id === undefined ? "Back to automatic matching." : "Match saved. Details will refresh.");
+    const rename = renameToMatch && id !== undefined && matchedTitle?.trim() && matchedTitle.trim() !== game.title;
+    updateGame(game.id, {
+      providerIds: next,
+      ...(rename ? { title: matchedTitle!.trim(), titleOverride: true } : {}),
+    });
+    notify(
+      id === undefined
+        ? "Back to automatic matching."
+        : rename
+          ? `Match saved and renamed to ${matchedTitle!.trim()}. Details will refresh.`
+          : "Match saved. Details will refresh.",
+    );
     closeModal();
   }
   async function searchMetadata() {
@@ -2958,7 +2980,7 @@
   function validSteamAppId(id: number) {
     return Number.isInteger(id) && id > 0 && id <= maxSteamAppId;
   }
-  async function applyMatch(id: number) {
+  async function applyMatch(id: number, matchedTitle?: string) {
     const matchIdentity = metadataGameIdentity;
     if (!selected || !matchIdentity || busy) return;
     if (!validSteamAppId(id)) {
@@ -2973,10 +2995,18 @@
       matchIdentity === metadataGameIdentity;
     metadataMatchIdentity = matchIdentity;
     busy = "metadata";
+    matchingId = id;
     formError = "";
     try {
       await enrich(game, id, current, () => {
-        notify("Game details updated.");
+        const name = matchedTitle?.trim();
+        if (renameToMatch && name && name !== game.title)
+          updateGame(game.id, { title: name, titleOverride: true });
+        notify(
+          renameToMatch && name && name !== game.title
+            ? `Match fixed and renamed to ${name}.`
+            : "Match fixed. Game details updated.",
+        );
         closeModal();
       });
     } catch (e) {
@@ -2984,6 +3014,7 @@
     } finally {
       if (request === metadataRequest) {
         metadataMatchIdentity = undefined;
+        matchingId = undefined;
         busy = "";
       }
     }
@@ -5385,6 +5416,7 @@
                   browseLabel={preferredCopy(selected)?.emulation ? "Show ROM in Folder" : undefined}
                   banishLabel={emulatedOnly(selected) ? "Never Add This File Again…" : undefined}
                   onartwork={() => editArtwork(selected!)}
+                  onfixmatch={selected.metadataLocked || demoMode ? undefined : () => openModal("metadata")}
                   onemulation={copy?.emulation
                     ? () => openModal("emulation")
                     : undefined}
@@ -6248,6 +6280,11 @@
     browseLabel={preferredCopy(contextGame)?.emulation ? "Show ROM in Folder" : undefined}
     banishLabel={emulatedOnly(contextGame) ? "Never Add This File Again…" : undefined}
     onartwork={() => editArtwork(contextGame!, contextMenu?.slot ?? "cover")}
+    onfixmatch={contextGame?.metadataLocked || demoMode
+      ? undefined
+      : () => {
+          fixMatch(contextGame!);
+        }}
     onresetartwork={() =>
       chooseArtwork(contextGame!, contextMenu?.slot ?? "cover", null)}
     onemulation={preferredCopy(contextGame)?.emulation
@@ -6317,7 +6354,7 @@
               : modal === "edit"
                 ? "Edit details"
                 : modal === "metadata"
-                ? "Game details"
+                ? "Fix match"
                 : modal === "uninstall"
                   ? "Uninstall game"
                   : modal === "remove"
@@ -6559,6 +6596,15 @@
             Steam matching is unavailable while this game's metadata is locked.
           </p>
         {:else}
+          <p class="dialog-description">
+            Currently matched to <strong>{selected?.metadataId || selected?.providerIds?.igdb ? (selected?.title ?? "") : "nothing yet"}</strong
+            >{#if selected?.metadataId} (Steam app {selected.metadataId}){:else if selected?.providerIds?.igdb} (IGDB {selected.providerIds.igdb}){/if}.
+            Your play time, favorites, notes and launch settings are kept.
+          </p>
+          <label class="check-row"
+            ><input type="checkbox" bind:checked={renameToMatch} disabled={!!busy} />
+            Also rename this game to the match I pick</label
+          >
           {#if consoleGame}
             {#key selected?.id}<ConsoleMatch
                 title={selected?.title ?? ""}
@@ -6567,14 +6613,14 @@
                 currentId={selected?.providerIds?.igdb}
                 configured={providers.igdbConfigured}
                 disabled={demoMode || !api.desktop}
-                onpick={(id) => pickConsoleMatch(id)}
+                onpick={(id, matchedTitle) => pickConsoleMatch(id, matchedTitle)}
                 onedit={() => openModal("emulation")}
               />{/key}
           {/if}
           {#if !consoleGame}
           <p class="dialog-description">
-            Choose the correct game to load its artwork, description, and
-            screenshots. Your store copy stays the same.
+            Search for the right game and pick it to reload its artwork,
+            description and screenshots. Your store copy stays the same.
           </p>
           <label
             >Find a game
@@ -6611,8 +6657,8 @@
               {#each metadataSearchOutcome.matches as match}<button
                   type="button"
                   disabled={!!busy}
-                  onclick={() => applyMatch(match.appId)}
-                  ><span>{match.title}</span><ArrowUpRight size={14} /></button
+                  onclick={() => applyMatch(match.appId, match.title)}
+                  ><span>{match.title}</span>{#if matchingId === match.appId}<span class="match-pending"><LoaderCircle size={14} class="spin" />Applying…</span>{:else}<span class="match-use">Use this match <ArrowUpRight size={14} /></span>{/if}</button
                 >{/each}
             </div>{:else if metadataSearchOutcome}<p class="field-hint" role="status">
               No matching games found. Try a shorter title or a different

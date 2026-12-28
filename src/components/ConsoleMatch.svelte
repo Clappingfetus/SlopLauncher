@@ -21,7 +21,7 @@
     configured: boolean;
     disabled?: boolean;
     /** Pin this IGDB game, or undefined to go back to automatic matching. */
-    onpick: (id: number | undefined) => void;
+    onpick: (id: number | undefined, title?: string) => void;
     /** Open the emulator settings to change the title, system or game file. */
     onedit: () => void;
   } = $props();
@@ -94,7 +94,7 @@
     {#if results.length}
       <div class="metadata-results">
         {#each results as r (r.id)}
-          <button type="button" disabled={disabled} onclick={() => onpick(r.id)}>
+          <button type="button" disabled={disabled} onclick={() => onpick(r.id, r.title)}>
             <span>{r.title}{r.year ? ` (${r.year})` : ""}<small> {r.platforms.join(", ")}</small></span>
             {#if r.id === currentId}<Check size={14} />{/if}
           </button>

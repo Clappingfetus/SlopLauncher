@@ -18,6 +18,7 @@
     EyeOff,
     FileText,
     ListPlus,
+    Link2,
   } from "@lucide/svelte";
   import type { GameCollection } from "../lib/types";
   let {
@@ -33,6 +34,7 @@
     onbrowse,
     onemulation,
     onartwork,
+    onfixmatch,
     onuninstall,
     uninstallUnavailable = "",
     onremove,
@@ -66,6 +68,7 @@
     onbrowse: () => void;
     onemulation?: () => void;
     onartwork?: () => void;
+    onfixmatch?: () => void;
     onuninstall?: () => void;
     uninstallUnavailable?: string;
     onremove?: () => void;
@@ -384,6 +387,13 @@
             dismiss();
             onartwork?.();
           }}><Image size={16} />Change Artwork</button
+        >{/if}
+      {#if onfixmatch}<button
+          role="menuitem"
+          onclick={() => {
+            dismiss();
+            onfixmatch?.();
+          }}><Link2 size={16} />Fix Match…</button
         >{/if}
       {#if onemulation}<button
           role="menuitem"
