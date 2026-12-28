@@ -767,3 +767,17 @@ export function forgetArtworkMemory() {
 export async function syncSteamHistory(force = false): Promise<HistorySync> {
   return invoke("sync_steam_history", { force });
 }
+
+export async function scanDownloads(
+  libraryFolders: LibraryFolders = {},
+): Promise<import("./downloads").ObservedDownload[]> {
+  if (!desktop) return [];
+  return invoke("scan_downloads", { libraryFolders });
+}
+export async function steamDownloadAction(
+  appId: string,
+  action: "start" | "show",
+): Promise<void> {
+  if (!desktop) throw new Error("Open the desktop app to manage downloads.");
+  return invoke("steam_download_action", { appId, action });
+}

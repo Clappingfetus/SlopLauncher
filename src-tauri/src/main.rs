@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod filedrop;
+mod downloads;
 mod accounts;
 mod play_activity;
 mod play_time;
@@ -1474,6 +1475,8 @@ fn main() {
             uninstall::plan_uninstall,
             uninstall::uninstall_game,
             uninstall::check_installations,
+            downloads::scan_downloads,
+            downloads::steam_download_action,
             steam_metadata,
             search_metadata,
             steam_artwork,
