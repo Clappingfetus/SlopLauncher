@@ -1413,6 +1413,7 @@ fn main() {
             search_metadata,
             steam_artwork,
             open_resource,
+            news::news_article,
             providers::provider_status,
             providers::save_provider_config,
             providers::enrich_provider,

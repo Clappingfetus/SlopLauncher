@@ -127,6 +127,8 @@
   import type { GroupMode, SmartGroup, Copy } from "./lib/types";
   import GameLinks from "./components/GameLinks.svelte";
   import GameNews from "./components/GameNews.svelte";
+  import NewsReader from "./components/NewsReader.svelte";
+  import type { NewsItem } from "./lib/news-article";
   import StatsPage from "./components/StatsPage.svelte";
   import type { PlayPatch } from "./lib/play-time";
   import { needsRetroMatch, retroMatchDue, retroMatchId } from "./lib/retro-match";
@@ -2830,6 +2832,21 @@
         : selected?.id !== webPage.gameId || selected.title !== webPage.title;
     if (gone) webPage = null;
   });
+  // The announcement reader belongs to one game and one item of its current
+  // news. A removed, rematched or refreshed game closes it rather than showing
+  // an article that no longer belongs there.
+  let newsOpen = $state.raw<{ gameId: string; item: NewsItem } | null>(null);
+  $effect(() => {
+    if (!newsOpen) return;
+    const listed = selected
+      ? (currentResult(selected, "news", providers.revision)?.data?.news ?? [])
+      : [];
+    if (
+      selected?.id !== newsOpen.gameId ||
+      !listed.some((entry) => entry.id === newsOpen!.item.id)
+    )
+      newsOpen = null;
+  });
   function openStorefront(url: string) {
     if (api.desktop) webPage = { url, gameId: null, title: "" };
     else window.open(url, "_blank", "noopener,noreferrer");
@@ -5468,7 +5485,13 @@
                   busy={enrichmentProgress.active.some(
                     (j) => j.provider === "news" && j.title === selected?.title,
                   )}
-                  onopen={(url) => void openResource(url)}
+                  onread={(item) => (newsOpen = { gameId: selected!.id, item })}
+                />{/if}
+              {#if newsOpen && newsOpen.gameId === selected.id}<NewsReader
+                  game={selected}
+                  item={newsOpen.item}
+                  onclose={() => (newsOpen = null)}
+                  onexternal={(url) => void openResource(url)}
                 />{/if}
               {#key identity(selected, achievementProvider, achievementRevision)}
                 <Achievements

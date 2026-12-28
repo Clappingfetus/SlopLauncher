@@ -294,6 +294,10 @@ export async function openResource(url: string): Promise<void> {
   if (desktop) await invoke("open_resource", { url });
   else window.open(url, "_blank", "noopener,noreferrer");
 }
+export async function newsArticle(app: number, id: string): Promise<string> {
+  if (!desktop) throw new Error("Full announcements need the desktop app.");
+  return (await invoke<{ contents: string }>("news_article", { app, id })).contents;
+}
 export interface WebPageBounds {
   x: number;
   y: number;
