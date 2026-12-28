@@ -3359,3 +3359,21 @@ select[data-pointer]:focus-visible { outline: none; }
 /* Manage sources sits inside Settings, so the settings page does the scrolling. */
 :root .workspace .settings-content .sources-page { overflow: visible; padding: 0; min-width: 0; }
 .settings-content .sources-page .inline-notice { margin-top: 12px; }
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.check-row input { width: auto; }
+.metadata-results .match-use,
+.metadata-results .match-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--faint);
+}
+.metadata-results .match-pending { color: var(--accent); }

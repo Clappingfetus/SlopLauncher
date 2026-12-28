@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Check, FolderOpen, Image, LoaderCircle, Search } from "@lucide/svelte";
-  import { chooseArtworkFile, searchArtwork } from "../lib/backend";
+  import { CircleAlert, Check, FolderOpen, Image, LoaderCircle, Search } from "@lucide/svelte";
+  import { acquireArtwork, chooseArtworkFile, searchArtwork } from "../lib/backend";
   import { preferredCopy } from "../lib/library";
   import Cover from "./Cover.svelte";
   import { onDestroy, untrack } from "svelte";
@@ -58,14 +58,61 @@
       if (current === request) searching = false;
     }
   }
+  // One visible state for the pick in flight: applying, applied or failed.
+  type Applied = ArtworkAsset & { source: ArtworkChoice["source"] };
+  let applying = $state<{ slot: "cover" | "hero"; url: string; reset: boolean } | undefined>();
+  let outcome = $state<{ kind: "done" | "failed"; text: string } | undefined>();
+  let applyRequest = 0;
+  let outcomeTimer: ReturnType<typeof setTimeout> | undefined;
+  const slotName = (value: "cover" | "hero") => (value === "cover" ? "Box art" : "Background");
+  function report(next: typeof outcome) {
+    clearTimeout(outcomeTimer);
+    outcome = next;
+    if (next?.kind === "done") outcomeTimer = setTimeout(() => (outcome = undefined), 4000);
+  }
+  // Load the image before it replaces the current one, so a dead link never
+  // leaves the game with a blank cover.
+  async function apply(target: "cover" | "hero", asset: Applied | null) {
+    const current = ++applyRequest;
+    if (!asset) {
+      applying = { slot: target, url: "", reset: true };
+      report(undefined);
+      onselect(target, null);
+      applying = undefined;
+      report({ kind: "done", text: `${slotName(target)} reset to default.` });
+      return;
+    }
+    applying = { slot: target, url: asset.url, reset: false };
+    report(undefined);
+    const request = acquireArtwork(asset.url, 0, 0);
+    try {
+      await request.promise;
+      if (closed || current !== applyRequest) return;
+      onselect(target, asset);
+      report({ kind: "done", text: `${slotName(target)} updated.` });
+    } catch {
+      if (closed || current !== applyRequest) return;
+      report({
+        kind: "failed",
+        text: "That image could not be loaded, so your current artwork was kept. Try another one.",
+      });
+    } finally {
+      request.release();
+      if (current === applyRequest && !closed) applying = undefined;
+    }
+  }
+  let choosingFile = $state(false);
   async function chooseFile() {
     const target = slot;
     failure = "";
+    choosingFile = true;
     try {
       const url = await chooseArtworkFile();
-      if (url && !closed) onselect(target, { url, source: "file" });
+      if (url && !closed) await apply(target, { url, source: "file" });
     } catch (error) {
       failure = String(error);
+    } finally {
+      choosingFile = false;
     }
   }
   let closed = false;
@@ -89,6 +136,8 @@
   onDestroy(() => {
     closed = true;
     request++;
+    applyRequest++;
+    clearTimeout(outcomeTimer);
     observer?.disconnect();
   });
   let options = $derived.by(() => {
@@ -152,9 +201,12 @@
         <button
           class="artwork-option"
           class:chosen={chosen?.url === option.url}
+          class:applying={applying?.url === option.url}
+          disabled={!!applying && applying.url !== option.url}
+          aria-busy={applying?.url === option.url}
           aria-pressed={chosen?.url === option.url}
           aria-label={`Use ${option.label} ${slot === "cover" ? "box art" : "background"}${option.author ? ` by ${option.author}` : ""}`}
-          onclick={() => onselect(slot, option)}
+          onclick={() => void apply(slot, option)}
         >
           <span
             class="artwork-thumbnail"
@@ -169,10 +221,13 @@
                 thumbnail={slot === "hero" ? 512 : 256}
               />
             {/if}
+            {#if applying?.url === option.url}<span class="applying-badge"
+                ><LoaderCircle class="spin" size={18} />Applying…</span
+              >{/if}
           </span>
           <span class="artwork-caption"
             ><span>{option.label}<small>{option.author ?? ""}</small></span
-            >{#if chosen?.url === option.url}<Check size={16} />{/if}</span
+            >{#if chosen?.url === option.url}<Check size={16} /><small class="current-tag">Current</small>{/if}</span
           >
         </button>
       {/each}
@@ -198,10 +253,16 @@
       onclick={() => showSlot("hero")}>Background</button
     >
   </div>
+  <div class="artwork-outcome" role="status" aria-live="polite">
+    {#if applying && !applying.reset}<p class="working"><LoaderCircle class="spin" size={15} />Applying {slotName(applying.slot).toLowerCase()}…</p
+      >{:else if outcome?.kind === "done"}<p class="done"><Check size={15} />{outcome.text}</p
+      >{:else if outcome?.kind === "failed"}<p class="failed" role="alert"><CircleAlert size={15} />{outcome.text}</p>{/if}
+  </div>
   <button
     class="artwork-default"
     aria-pressed={!chosen}
-    onclick={() => onselect(slot, null)}
+    disabled={!!applying}
+    onclick={() => void apply(slot, null)}
   >
     <span
       ><strong>Use default artwork</strong><small
@@ -221,14 +282,19 @@
       maxlength="200"
     />
     <button type="submit" disabled={searching || query.trim().length < 2}>
-      {#if searching}<LoaderCircle class="spin" size={15} />{:else}<Search size={15} />{/if}Search
+      {#if searching}<LoaderCircle class="spin" size={15} />Searching…{:else}<Search size={15} />Search{/if}
     </button>
-    <button type="button" onclick={chooseFile}
-      ><FolderOpen size={15} />Choose image file…</button
+    <button type="button" disabled={choosingFile || !!applying} onclick={chooseFile}
+      >{#if choosingFile}<LoaderCircle class="spin" size={15} />Waiting for file…{:else}<FolderOpen size={15} />Choose image file…{/if}</button
     >
   </form>
   {#if failure}<p class="muted" role="alert">{failure}</p>{/if}
-  {#if found}
+  {#if searching}<div class="artwork-options skeleton" class:backgrounds={slot === "hero"} aria-hidden="true">
+      {#each [1, 2, 3, 4] as n (n)}<span class="artwork-option placeholder"><span class="artwork-thumbnail"></span></span>{/each}
+    </div>
+    <p class="artwork-status" role="status"><LoaderCircle class="spin" size={16} />Searching for {slot === "cover" ? "box art" : "backgrounds"}…</p>
+  {/if}
+  {#if found && !searching}
     <div role="status">
       {#each found.errors as message}<p class="muted">{message}</p>{/each}
       {#if !found.results.length}<p class="muted">
@@ -407,6 +473,7 @@
     outline-offset: 2px;
   }
   .artwork-thumbnail {
+    position: relative;
     display: block;
     aspect-ratio: 2/3;
     background: var(--surface);
@@ -432,6 +499,36 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  .artwork-thumbnail:empty,
+  .placeholder .artwork-thumbnail {
+    background: linear-gradient(100deg, var(--surface) 30%, var(--surface-hover, var(--line)) 50%, var(--surface) 70%);
+    background-size: 200% 100%;
+    animation: artwork-shimmer 1.4s linear infinite;
+  }
+  @keyframes artwork-shimmer {
+    to { background-position: -200% 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .artwork-thumbnail:empty, .placeholder .artwork-thumbnail { animation: none; }
+  }
+  .applying-badge {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    background: color-mix(in srgb, var(--bg, #000) 70%, transparent);
+  }
+  .artwork-option.applying { border-color: var(--accent); }
+  .artwork-option:disabled { opacity: 0.55; cursor: progress; }
+  .current-tag { display: inline; margin: 0 0 0 4px; color: var(--accent); }
+  .artwork-outcome { min-height: 22px; margin-bottom: 10px; }
+  .artwork-outcome p { display: flex; gap: 7px; align-items: center; margin: 0; font-size: 13px; }
+  .artwork-outcome .working { color: var(--muted); }
+  .artwork-outcome .done { color: var(--accent); }
+  .artwork-outcome .failed { color: var(--danger, #e5484d); }
   .artwork-empty {
     text-align: center;
     padding: 28px 12px;
