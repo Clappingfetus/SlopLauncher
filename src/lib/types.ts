@@ -292,10 +292,6 @@ export interface BigPicturePrefs {
   shape?: "poster" | "square" | "wide";
   titles?: "focus" | "always";
   onLaunch?: boolean;
-  /** The top tabs, in order; unset means the defaults. */
-  tabs?: { id: string; label?: string }[];
-  shape?: "poster" | "square" | "wide";
-  titles?: "focus" | "always";
 }
 export interface Settings {
   extras?: InterfaceExtras;
