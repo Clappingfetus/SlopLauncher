@@ -20,6 +20,7 @@
   import { playMinutes, playTimeLabel } from "../../lib/play-time";
   import { releaseLabel } from "../../lib/release-date";
   import Cover from "../Cover.svelte";
+  import type { NewsItem } from "../../lib/news-article";
   import ScreenshotImage from "../ScreenshotImage.svelte";
   let {
     game,
@@ -38,6 +39,7 @@
     ondesktop,
     onshot,
     onlink,
+    onnews,
   }: {
     game: Game;
     revision: number;
@@ -55,6 +57,7 @@
     ondesktop: () => void;
     onshot: (index: number) => void;
     onlink: (url: string) => void;
+    onnews: (item: NewsItem) => void;
   } = $props();
 
   const statuses = { unplayed: "Not started", playing: "Playing", completed: "Completed", "on-hold": "On hold" };
@@ -158,7 +161,7 @@
       <h2>Latest news</h2>
       <div class="track" data-track>
         {#each news as item (item.id)}
-          <button class="panel news" data-item data-key={`news-${item.id}`} onclick={() => onlink(item.url)}>
+          <button class="panel news" data-item data-key={`news-${item.id}`} onclick={() => onnews(item)}>
             <small>{item.date ? date.format(item.date) : ""}</small>
             <strong>{item.title}</strong>
             <span>{item.summary}</span>

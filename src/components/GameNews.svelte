@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { Newspaper, ExternalLink } from "@lucide/svelte";
+  import { Newspaper, ChevronRight } from "@lucide/svelte";
   import type { Game } from "../lib/types";
   import { currentResult } from "../lib/enrichment";
+  import type { NewsItem } from "../lib/news-article";
   let {
     game,
     busy,
-    onopen,
-  }: { game: Game; busy: boolean; onopen: (url: string) => void } = $props();
+    onread,
+  }: { game: Game; busy: boolean; onread: (item: NewsItem) => void } = $props();
   let record = $derived(currentResult(game, "news"));
   let items = $derived(record?.data?.news ?? []);
   const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -18,8 +19,8 @@
     <ul>
       {#each items as item (item.id)}
         <li>
-          <button onclick={() => onopen(item.url)}>
-            <strong>{item.title}<ExternalLink size={12} /></strong>
+          <button onclick={() => onread(item)}>
+            <strong>{item.title}<ChevronRight size={12} /></strong>
             {#if item.date}<time>{date.format(item.date)}</time>{/if}
             {#if item.summary}<span>{item.summary}</span>{/if}
           </button>

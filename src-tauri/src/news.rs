@@ -91,6 +91,45 @@ pub async fn lookup(game: &Game, state: &AppState) -> Result<providers::ResultDa
     Ok(result)
 }
 
+/// The full text of one announcement, fetched when a reader opens it. The
+/// stored list keeps only short summaries so the library stays small.
+#[tauri::command]
+pub async fn news_article(
+    state: tauri::State<'_, AppState>,
+    app: u32,
+    id: String,
+) -> Result<Value, String> {
+    if app == 0 || id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("That announcement could not be identified.".into());
+    }
+    state.providers.pace("news").await;
+    let body: Value = state
+        .client
+        .get("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/")
+        .query(&[
+            ("appid", app.to_string().as_str()),
+            ("count", "20"),
+            ("maxlength", "0"),
+            ("feeds", "steam_community_announcements"),
+        ])
+        .send()
+        .await
+        .map_err(|_| "Steam news could not be reached.")?
+        .error_for_status()
+        .map_err(|_| "Steam news is temporarily unavailable.")?
+        .json()
+        .await
+        .map_err(|_| "Steam news returned an unreadable response.")?;
+    let item = body["appnews"]["newsitems"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|item| item["gid"].as_str() == Some(id.as_str()))
+        .ok_or("This announcement is no longer in Steam's recent news.")?;
+    let contents: String = item["contents"].as_str().unwrap_or_default().chars().take(60_000).collect();
+    Ok(json!({ "id": id, "contents": contents }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

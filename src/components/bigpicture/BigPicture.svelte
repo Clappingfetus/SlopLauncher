@@ -13,6 +13,9 @@
   import { focusItem, moveWithin } from "../../lib/bp-nav";
   import { createAmbience } from "../../lib/ambient";
   import { resolveTabs, tabDefs, toPrefs, renameTab, type BpTab } from "../../lib/bp-tabs";
+  import { currentResult } from "../../lib/enrichment";
+  import type { NewsItem } from "../../lib/news-article";
+  import NewsReader from "../NewsReader.svelte";
   import AppLogo from "../AppLogo.svelte";
   import Cover from "../Cover.svelte";
   import StatsPage from "../StatsPage.svelte";
@@ -92,6 +95,7 @@
   let detailOpen = $state(false);
   let sheet = $state<Sheet>();
   let shot = $state<number>();
+  let article = $state<{ gameId: string; item: NewsItem }>();
   let starting = $state<Game>();
   let startTimer: ReturnType<typeof setTimeout>;
   let clock = $state(new Date());
@@ -147,7 +151,9 @@
   const chunk = <T,>(list: T[], size: number) =>
     Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
   let hints = $derived(
-    shot !== undefined
+    article
+      ? [["▲ ▼", "Scroll"], ["A", "Select"], ["B", "Close"]]
+      : shot !== undefined
       ? [["◀ ▶", "Screenshot"], ["B", "Close"]]
       : sheet
         ? [["A", "Choose"], ["B", "Close"]]
@@ -197,6 +203,7 @@
     if (!detailOpen) return;
     detailOpen = false;
     shot = undefined;
+    article = undefined;
     actions.open(null);
     if (restore) void settle(returnKeys.get(tab));
   }
@@ -242,6 +249,29 @@
   const saveTabs = (next: BpTab[]) => actions.extras({ bigPicture: { ...prefs, tabs: toPrefs(next) } });
 
   let sheetReturn: string | undefined;
+  let articleReturn: string | undefined;
+  function openArticle(item: NewsItem) {
+    if (!detail) return;
+    articleReturn = focusedKey();
+    article = { gameId: detail.id, item };
+    cue("select");
+    void settle("news-close");
+  }
+  function closeArticle() {
+    if (!article) return;
+    article = undefined;
+    cue("back");
+    void settle(articleReturn);
+  }
+  // The reader belongs to one game's current news; a different game, a removed
+  // game or a refreshed feed without that item closes it.
+  $effect(() => {
+    if (!article) return;
+    const listed = detail ? (currentResult(detail, "news")?.data?.news ?? []) : [];
+    if (detail?.id !== article.gameId || !listed.some((entry) => entry.id === article!.item.id)) {
+      untrack(() => ((article = undefined), void settle()));
+    }
+  });
   function openSheet(next: Sheet) {
     if (!sheet) sheetReturn = focusedKey();
     sheet = next;
@@ -371,6 +401,17 @@
     }
     if (starting) {
       if (action === "back" || action === "accept") starting = undefined;
+      return;
+    }
+    if (article) {
+      if (action === "back") closeArticle();
+      else if (action === "accept") (document.activeElement as HTMLElement | null)?.click();
+      else if (action === "left" || action === "right") move(action);
+      else if (action === "up" || action === "down" || action === "pageup" || action === "pagedown") {
+        const body = root?.querySelector<HTMLElement>("[data-news-body]");
+        const step = action === "pageup" || action === "pagedown" ? 0.9 : 0.4;
+        body?.scrollBy({ top: (action === "up" || action === "pageup" ? -step : step) * body.clientHeight, behavior: "smooth" });
+      }
       return;
     }
     if (shot !== undefined) {
@@ -591,6 +632,7 @@
               ondesktop={() => actions.desktop("details", detail)}
               onshot={(index) => ((shot = index), cue("select"))}
               onlink={actions.link}
+              onnews={openArticle}
             />
           </div>
         {/key}
@@ -720,6 +762,10 @@
       {#key shot}<img src={detail.screenshots[shot]} alt="" />{/key}
       <span>{shot + 1} / {detail.screenshots.length}</span>
     </button>
+  {/if}
+
+  {#if article && detail}
+    <NewsReader big game={detail} item={article.item} onclose={closeArticle} onexternal={actions.link} />
   {/if}
 
   {#if starting}
