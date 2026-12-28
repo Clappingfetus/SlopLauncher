@@ -34,7 +34,7 @@ const builtin: BpTabDef[] = [
 ];
 
 /** Short names that fit a tab; other sources use their full name. */
-const shortNames: Record<string, string> = { manual: "Manual", pcport: "PC Ports" };
+const shortNames: Record<string, string> = { emulated: "Emulated", manual: "Manual", pcport: "PC Ports" };
 
 export const settingsTab = "settings";
 export const defaultTabs: BpTabPref[] = [
@@ -50,7 +50,8 @@ export const defaultTabs: BpTabPref[] = [
 
 /** Every tab the current library can fill: the fixed screens, game lists by source, and each collection. */
 export function tabDefs(games: Game[], collections: GameCollection[]): BpTabDef[] {
-  const found = new Set<string>(Object.keys(sourceNames));
+  // The three non-store sources always get a tab, even before any game of that kind exists.
+  const found = new Set<string>([...Object.keys(sourceNames), "emulated", "manual", "pcport"]);
   for (const game of games) for (const copy of game.copies) found.add(copy.source);
   const lists = (id: string, label: string, note: string): BpTabDef => ({ id, label, view: "filter", filter: id, note });
   return [
