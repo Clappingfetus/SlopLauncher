@@ -288,6 +288,10 @@ export interface BigPicturePrefs {
   /** The id of a top tab; falls back to the first tab if it is gone. */
   start?: string;
   onLaunch?: boolean;
+  /** The top tabs, in order; unset means the defaults. */
+  tabs?: { id: string; label?: string }[];
+  shape?: "poster" | "square" | "wide";
+  titles?: "focus" | "always";
 }
 export interface Settings {
   extras?: InterfaceExtras;
