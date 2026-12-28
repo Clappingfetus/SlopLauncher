@@ -354,10 +354,22 @@
     overflow: hidden;
     border-radius: 0.3em;
   }
-  .thumb :global(> *) {
+  /* Cover renders its image inside a display:contents wrapper, so a child
+     selector never reaches it; target the image itself, as the library does. */
+  .thumb :global(img.box-art),
+  .thumb :global(.cover-frame.framed),
+  .thumb :global(.cover-fallback) {
     width: 100%;
     height: 100%;
+  }
+  .thumb :global(img.box-art) {
+    display: block;
+  }
+  .thumb :global(img.box-art) {
     object-fit: cover;
+  }
+  .thumb :global(.cover-frame.framed img.box-art) {
+    object-fit: contain;
   }
   .thumb :global(.cover-fallback span),
   .thumb :global(.cover-fallback svg) {
