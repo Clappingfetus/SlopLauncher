@@ -30,6 +30,11 @@ describe("parseNews", () => {
     expect(blocks).toEqual([{ kind: "image", src: "https://clan.fastly.steamstatic.com/images/44/abc.png" }]);
   });
 
+  it("drops script and style text instead of showing it", () => {
+    const blocks = parseNews("Hi<script>alert(1)</script> there<style>p{color:red}</style>");
+    expect(blocks.map(blockText).join(" ")).toBe("Hi there");
+  });
+
   it("survives unbalanced and empty input", () => {
     expect(parseNews("")).toEqual([]);
     expect(() => parseNews("[b][i][list][*]x[/url][/h1]<p><b>")).not.toThrow();

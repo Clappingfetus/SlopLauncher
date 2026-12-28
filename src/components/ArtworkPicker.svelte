@@ -330,8 +330,7 @@
       <Image size={28} />
       <p>No {slot === "cover" ? "box art" : "backgrounds"} available yet.</p>
       <small
-        >Check the provider match in Game Details if this game was
-        misidentified.</small
+        >Use Fix Match if this game was misidentified.</small
       >
     </div>{/if}
 </div>

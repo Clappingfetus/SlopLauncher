@@ -57,7 +57,7 @@
                   <strong>{row.title}</strong>
                   <span class="meta"
                     >{row.kind === "update" ? "Update" : "Install"} · {(sourceNames as Record<string, string>)[row.source] ??
-                      row.source} · {stateLabel[row.state]}{#if row.bytesTotal}
+                      row.source} · {stateLabel[row.state]}{#if row.bytesTotal}{" "}
                       · {formatBytes(row.bytesDone ?? 0)} of {formatBytes(row.bytesTotal)}{/if}</span
                   >
                   {#if row.state === "active" || row.state === "paused" || row.state === "queued"}
@@ -160,6 +160,21 @@
     border: 0;
     border-radius: 6px;
     background: var(--surface-2, #0002);
+  }
+  /* A game without art shows its fallback tile; the title text does not fit in 46px. */
+  .thumb :global(img.box-art),
+  .thumb :global(.cover-frame),
+  .thumb :global(.cover-fallback) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .thumb :global(.cover-fallback span) {
+    display: none;
+  }
+  .thumb :global(.cover-fallback svg) {
+    width: 55%;
+    height: auto;
   }
   .body {
     flex: 1;

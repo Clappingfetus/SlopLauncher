@@ -6759,8 +6759,9 @@
           </p>
         {:else}
           <p class="dialog-description">
-            Currently matched to <strong>{selected?.metadataId || selected?.providerIds?.igdb ? (selected?.title ?? "") : "nothing yet"}</strong
-            >{#if selected?.metadataId} (Steam app {selected.metadataId}){:else if selected?.providerIds?.igdb} (IGDB {selected.providerIds.igdb}){/if}.
+            Currently matched to <strong
+              >{#if selected && steamId(selected)}Steam app {steamId(selected)}{:else if selected?.providerIds?.igdb}IGDB game {selected.providerIds.igdb}{:else}nothing yet{/if}</strong
+            >{#if selected?.metadataId && selected.copies.every((c) => c.source !== "steam" || c.sourceId !== String(selected?.metadataId))} (chosen by you){/if}.
             Your play time, favorites, notes and launch settings are kept.
           </p>
           <label class="check-row"

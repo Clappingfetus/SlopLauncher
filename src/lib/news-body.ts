@@ -74,6 +74,7 @@ export function parseNews(raw: string): Block[] {
   let italic = 0;
   const links: (string | undefined)[] = [];
   let image: string | undefined;
+  let silent = 0; // inside <script> or <style>, whose text is never content
 
   const trimmed = (parts: Inline[]) => {
     const out = parts.map((p) => ({ ...p }));
@@ -102,7 +103,7 @@ export function parseNews(raw: string): Block[] {
     context = "paragraph";
   };
   const add = (text: string) => {
-    if (!text) return;
+    if (!text || silent) return;
     if (image !== undefined) {
       image += text;
       return;
@@ -183,6 +184,10 @@ export function parseNews(raw: string): Block[] {
       case "a":
         if (closing) links.pop();
         else links.push(arg !== undefined ? safeLink(arg.replace(/^["']|["']$/g, "")) : undefined);
+        break;
+      case "script":
+      case "style":
+        silent = Math.max(0, silent + (closing ? -1 : 1));
         break;
       case "img":
         if (closing) image_end();

@@ -232,12 +232,14 @@
   }
 
   /* Big picture: sized for a television across the room. */
-  .shade {
+  /* The shared big picture .shade pushes content to the right; the reader sits in the middle. */
+  :global(.big-picture) .shade {
     position: absolute;
     inset: 0;
     z-index: 36;
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     background: #000c;
     backdrop-filter: blur(6px);
   }

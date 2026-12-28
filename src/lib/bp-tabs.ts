@@ -35,6 +35,8 @@ const builtin: BpTabDef[] = [
 
 /** Short names that fit a tab; other sources use their full name. */
 const shortNames: Record<string, string> = { emulated: "Emulated", manual: "Manual", pcport: "PC Ports" };
+/** Full names for sources the shared name list does not cover. */
+const fullNames: Record<string, string> = { pcport: "PC ports" };
 
 export const settingsTab = "settings";
 export const defaultTabs: BpTabPref[] = [
@@ -60,7 +62,7 @@ export function tabDefs(games: Game[], collections: GameCollection[]): BpTabDef[
     lists("installed", "Installed", "Games ready to play"),
     lists("unplayed", "Not started", "Games you have not begun"),
     ...[...found].map((source) =>
-      lists(`source:${source}`, shortNames[source] ?? sourceNames[source as keyof typeof sourceNames] ?? source, `Games from ${sourceNames[source as keyof typeof sourceNames] ?? source}`),
+      lists(`source:${source}`, shortNames[source] ?? sourceNames[source as keyof typeof sourceNames] ?? source, `Games from ${fullNames[source] ?? sourceNames[source as keyof typeof sourceNames] ?? source}`),
     ),
     ...collections.map((c) => lists(`collection:${c.id}`, c.name, "A collection")),
   ];
