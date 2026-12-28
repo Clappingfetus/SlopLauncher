@@ -287,6 +287,10 @@ export interface BigPicturePrefs {
   hiddenRows?: string[];
   /** The id of a top tab; falls back to the first tab if it is gone. */
   start?: string;
+  /** The top tabs, in order; unset means the defaults. */
+  tabs?: { id: string; label?: string }[];
+  shape?: "poster" | "square" | "wide";
+  titles?: "focus" | "always";
   onLaunch?: boolean;
 }
 export interface Settings {
@@ -335,10 +339,6 @@ export interface SmartCondition {
 export interface SmartGroup {
   id: string;
   name: string;
-  /** The top tabs, in order; unset means the defaults. */
-  tabs?: { id: string; label?: string }[];
-  shape?: "poster" | "square" | "wide";
-  titles?: "focus" | "always";
   match: "all" | "any";
   conditions: SmartCondition[];
 }
